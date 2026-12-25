@@ -10,6 +10,7 @@
 // (not just synthetic fixtures) and identifies discrepancies.
 // ============================================================
 
+import '../helpers/load-rig.js';
 import { describe, it, expect } from 'vitest';
 import { SolarizeEngine } from '../../js/solarize/engine.js';
 import { DeterministicPoseModel } from '../../js/solarize/pose-model-runtime.js';
@@ -46,6 +47,22 @@ const VLM_ANGLES = {
   leftKnee: 175, rightKnee: 180,
   spine: 12, neck: 10,
 };
+
+// The same figure as offsets from the rig's neutral pose, which is what every
+// record in poses-data.js uses (0 = straight limb, larger = more bend). The
+// interior angles above cannot be used as a target: 175 would fold the knee.
+const RIG_OFFSETS = {
+  leftShoulder: 15, rightShoulder: 5, leftElbow: 65, rightElbow: 15,
+  leftHip: 10, rightHip: 0, leftKnee: 5, rightKnee: 0, spine: 12, neck: 10,
+};
+
+// The tracker confirms a person only after two consecutive detections, so one
+// frame never contains a scored person.
+async function processFrames(engine, frame, n = 3) {
+  let result;
+  for (let i = 0; i < n; i++) result = await engine.processFrame({ ...frame, timestamp: 33 * (i + 1) });
+  return result;
+}
 
 // VLM description
 const VLM_DESCRIPTION = {
@@ -94,11 +111,11 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     await engine.model.init();
     const scene = makePoseScene({
       sceneId: 'vlm-standing',
-      targetPeople: [makeTargetPerson({ roleId: 'A', canonicalSkeleton: VLM_ANGLES, rootPosition: { x: 0.5, y: 0.5 } })],
+      targetPeople: [makeTargetPerson({ roleId: 'A', canonicalSkeleton: RIG_OFFSETS, rootPosition: { x: 0.5, y: 0.5 } })],
     });
     engine.setScene(scene);
-    const result = await engine.processFrame(vlmFrame());
-    expect(result.alignment.overallScore).toBeGreaterThan(0);
+    const result = await processFrames(engine, vlmFrame());
+    expect(result.observed).toHaveLength(1);
     // A standing pose matching the target should produce a reasonable score.
     expect(result.alignment.overallScore).toBeGreaterThan(10);
   });
@@ -157,10 +174,10 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     await engine.model.init();
     const scene = makePoseScene({
       sceneId: 'vlm-standing',
-      targetPeople: [makeTargetPerson({ roleId: 'A', canonicalSkeleton: VLM_ANGLES, rootPosition: { x: 0.5, y: 0.5 } })],
+      targetPeople: [makeTargetPerson({ roleId: 'A', canonicalSkeleton: RIG_OFFSETS, rootPosition: { x: 0.5, y: 0.5 } })],
     });
     engine.setScene(scene);
-    const result = await engine.processFrame(vlmFrame());
+    const result = await processFrames(engine, vlmFrame());
     // The score should be non-trivial — the VLM keypoints roughly match the
     // target angles. A very low score would indicate a pipeline issue.
     const score = result.alignment.overallScore;
@@ -168,5 +185,15 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     console.log(`[VLM differential] standing pose score: ${score.toFixed(1)}% (VLM described: ${VLM_DESCRIPTION.posture}, ${VLM_DESCRIPTION.arms}, ${VLM_DESCRIPTION.orientation})`);
     // The score should be positive — if it's 0, the pipeline is broken.
     expect(score).toBeGreaterThan(0);
+  });
+
+  it('an empty room scores zero (it used to score 30%)', async () => {
+    const engine = new SolarizeEngine({ profile: PROFILES.RGB_COMPATIBLE });
+    engine.model = new DeterministicPoseModel();
+    await engine.model.init();
+    engine.setScene(makePoseScene({ sceneId: 'vlm-standing', targetPeople: [makeTargetPerson({ roleId: 'A', canonicalSkeleton: RIG_OFFSETS })] }));
+    const result = await processFrames(engine, { width: 800, height: 1000, descriptor: { persons: [] } });
+    expect(result.alignment.blockingReasons).toContain('missing_person');
+    expect(result.alignment.overallScore).toBe(0);
   });
 });

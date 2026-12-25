@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { PoseScorer, buildTargetLandmarks } from '../../js/solarize/pose-scorer.js';
+import { library, rig } from '../helpers/load-rig.js';
+import { imitation, buildScene } from '../../soak/detector/identifiability.mjs';
+import { PoseScorer } from '../../js/solarize/pose-scorer.js';
 import { AutoCaptureGate } from '../../js/solarize/auto-capture.js';
 import { Coach } from '../../js/solarize/coaching.js';
 import { makePoseScene, makeTargetPerson, makePropRecord, makeContactConstraint } from '../../js/solarize/canonical-schema.js';
@@ -49,22 +51,64 @@ describe('PoseScorer — SIMULATION never produces a real score', () => {
 });
 
 describe('PoseScorer — real single-person scoring', () => {
-  it('score improves as landmark error decreases (monotonic, no oscillation)', () => {
-    const s = new PoseScorer();
-    // Build a target whose landmarks match `person(0)` exactly, then drift.
-    const target = makeTargetPerson({ roleId: 'A', rootPosition: { x: 0.5, y: 0.5 }, canonicalSkeleton: {} });
-    target._cachedTargetLandmarks = buildTargetLandmarks(target);
-    // override target landmarks to match the observed neutral pose
-    target._cachedTargetLandmarks = person(0).landmarks;
-    const scene = makePoseScene({ sceneId: 'mono', targetPeople: [target] });
-    const r0 = s.score({ observed: [person(0)], scene, assignment: { resolved: true, abstain: false, assignment: [{ roleId: 'A', trackId: 1 }] }, profile: PROFILES.RGB_COMPATIBLE, runtime: realRuntime, frameTimestamp: 0 });
-    // now displace the wrist badly
-    const bad = person(0, 0.9, { leftWrist: 0.1, rightWrist: 0.1 });
-    bad.landmarks.leftWrist = { x: 0.9, y: 0.2, visibility: 0.9 };
-    bad.landmarks.rightWrist = { x: 0.1, y: 0.2, visibility: 0.9 };
-    s.reset();
-    const r1 = s.score({ observed: [bad], scene, assignment: { resolved: true, abstain: false, assignment: [{ roleId: 'A', trackId: 1 }] }, profile: PROFILES.RGB_COMPATIBLE, runtime: realRuntime, frameTimestamp: 33 });
-    expect(r0.overallScore).toBeGreaterThan(r1.overallScore);
+  const ID = 'scurve-stand';
+  const scoreOf = (landmarks, id = ID, extra = {}) => new PoseScorer().score({
+    observed: [{ trackId: 1, landmarks, confidence: 0.95 }], scene: buildScene(id, library[id]),
+    assignment: { resolved: true, abstain: false, assignment: [{ roleId: 'A', trackId: 1 }] },
+    profile: PROFILES.RGB_COMPATIBLE, runtime: realRuntime, frameTimestamp: 0, ...extra,
+  });
+
+  it('score falls as one arm moves further from the target', () => {
+    const scores = [0, 0.1, 0.2, 0.4].map((d) => {
+      const lm = imitation(rig, library[ID]);
+      lm.leftWrist.x += d; lm.leftElbow.x += d / 2;
+      return scoreOf(lm).overallScore;
+    });
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    expect(scores[0] - scores[3]).toBeGreaterThan(10);
+  });
+
+  it('a perfect imitation reaches the capture threshold; a clearly different pose does not', () => {
+    const lm = imitation(rig, library[ID]);
+    expect(scoreOf(lm).overallScore).toBeGreaterThan(95);
+    expect(scoreOf(lm).eligible).toBe(true);
+    expect(scoreOf(imitation(rig, library['prayer-kneeling'])).eligible).toBe(false);
+  });
+
+  it('does not depend on where the person stands or how large they appear', () => {
+    const near = scoreOf(imitation(rig, library[ID], { height: 0.8, cx: 0.45 })).overallScore;
+    const far = scoreOf(imitation(rig, library[ID], { height: 0.4, cx: 0.6 })).overallScore;
+    expect(Math.abs(near - far)).toBeLessThan(0.5);
+  });
+
+  it('left and right are the person\'s own sides: a mirror-image pose scores lower', () => {
+    const joints = { ...library['tpose-stand']?.joints, leftShoulder: 60, rightShoulder: -60, leftElbow: 0, rightElbow: 0 };
+    const scene = buildScene('one-arm-up', { joints });
+    const right = scoreOf(imitation(rig, { joints }), ID, { scene }).overallScore;
+    const mirrored = scoreOf(imitation(rig, { joints }, { convention: 'screen' }), ID, { scene }).overallScore;
+    expect(right).toBeGreaterThan(95);
+    expect(mirrored).toBeLessThan(82);
+  });
+
+  it('gives no free points to a person standing in the wrong pose', () => {
+    const r = scoreOf(imitation(rig, library[ID]), 'prayer-kneeling');
+    expect(r.overallScore).toBeCloseTo(r.perPersonScores[0].score * 100, 5);
+  });
+
+  it('is blocked, not silently zero, when the target figure is unavailable', () => {
+    const saved = globalThis.PoseSkeleton3D;
+    try { globalThis.PoseSkeleton3D = undefined; expect(scoreOf(imitation(rig, library[ID])).blockingReasons).toContain('target_unavailable'); } finally { globalThis.PoseSkeleton3D = saved; }
+  });
+
+  it('correction hints point the right way', () => {
+    // Raise the rig's screen-left arm in the target; the person leaves it down.
+    const target = { leftShoulder: -40, rightShoulder: 60 };
+    const person = { leftShoulder: 60, rightShoulder: 60 };
+    const r = scoreOf(imitation(rig, { joints: person }), ID, { scene: buildScene('raise', { joints: target }) });
+    // That arm is the person's RIGHT arm, because the figure faces them.
+    expect(r.topCorrections[0]).toMatchObject({ joint: 'rightShoulder' });
+    expect(r.topCorrections[0].hint).toMatch(/your right arm/);
+    expect(r.topCorrections[0].hint).toMatch(/away from your body/);
   });
 
   it('does not produce confident corrections for invisible joints', () => {

@@ -75,7 +75,7 @@ export class SolarizeEngine {
     const observedArr = Object.values(observedByRole);
     const alignment = this.scorer.score({
       observed: observedArr, scene: this.scene, assignment, profile: this.profile,
-      runtime: { modelReady: this.model.ready, fatalError: this.model.fatalError }, frameTimestamp: frameTs,
+      runtime: { modelReady: this.model.ready, fatalError: this.model.fatalError }, frameTimestamp: frameTs, mirror: this.mirror,
     });
     // Contact + prop satisfaction for the capture gate
     let contactsSatisfied = true;

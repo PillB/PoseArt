@@ -10,10 +10,12 @@
 // ============================================================
 
 import {
-  makeAlignmentResult, oksDistance, torsoScale, computeCanonicalJointAngles,
-  computeCanonicalBones, CANONICAL_LANDMARKS, clamp01,
+  makeAlignmentResult, computeCanonicalJointAngles, CANONICAL_JOINT_ANGLES,
+  CANONICAL_LANDMARKS, clamp01,
 } from './canonical-schema.js';
 import { contactSatisfied } from './role-assignment.js';
+import { rigTargetLandmarks } from './target-rig.js';
+import { bestMatch } from './pose-match.js';
 
 const DEFAULTS = {
   minPersonConfidence: 0.35,
@@ -24,19 +26,26 @@ const DEFAULTS = {
   framingMargin: 0.06,              // landmarks within [margin, 1-margin] count as in-frame
   temporalHoldFrames: 6,            // ~0.2s @30fps
   landmarkStabilityWindow: 8,
+  overlayYaw: { front: -20, rear: 20 }, // must equal camera.js _drawGhostOverlay
+  overlayPitch: 5,
+  viewOffsets: [-20, 0, 20],            // turns of the target figure to try
+  minCorrectionDelta: 18,               // degrees
+  minBoneVisibleFraction: 0.5,          // below this a limb points at the camera
 };
 
 export class PoseScorer {
   constructor(opts = {}) {
     this.opts = { ...DEFAULTS, ...opts };
     this.history = []; // recent AlignmentResult snapshots for temporal gate
+    this._targets = new WeakMap();
   }
 
   reset() { this.history = []; }
 
   // observed: [{trackId, landmarks, confidence, root, scale, ...}] (already role-assigned via assignment)
   // scene: PoseScene. assignment: role assignment result. profile: runtime profile.
-  score({ observed, scene, assignment, profile, runtime, frameTimestamp }) {
+  // mirror: true for the front camera (the overlay is drawn at a different angle).
+  score({ observed, scene, assignment, profile, runtime, frameTimestamp, mirror = true }) {
     const excluded = [];
     const blocking = [];
     const corrections = [];
@@ -77,7 +86,8 @@ export class PoseScorer {
       for (const target of scene.targetPeople) {
         const person = assignedPerson(observed, assignment, target.roleId);
         if (!person) { perPersonScores.push({ roleId: target.roleId, score: 0, reason: 'not_assigned' }); continue; }
-        const cmp = this._personSimilarity(person, target);
+        const cmp = this._personSimilarity(person, target, mirror);
+        if (cmp.reason) blocking.push(cmp.reason);
         perPersonScores.push({ roleId: target.roleId, score: cmp.score, components: cmp.components });
         perPersonDetails.push({ roleId: target.roleId, ...cmp });
         for (const ex of cmp.excluded) excluded.push(`${target.roleId}:${ex}`);
@@ -136,15 +146,17 @@ export class PoseScorer {
     }
 
     // ---- Compose overall (NO oscillation) ----
-    let overall;
-    if (!inferredFromRealModel) {
-      overall = 0;            // simulation yields no real score
-      blocking.push('simulation_mode');
-    } else if (blocking.length) {
-      // Partial credit but not eligible; overall reflects similarity achieved so far.
-      overall = personScoreAvg * 0.6 + relationalScore * 0.2 + propScore * 0.1 + stabilityScore * 0.1;
+    // Only components that apply to this scene count. A solo pose used to be
+    // handed 30 free points for the couple and prop checks it does not have.
+    let overall = 0;
+    if (inferredFromRealModel) {
+      const parts = [[0.6, personScoreAvg]];
+      if (required > 1) parts.push([0.2, relationalScore]);
+      if (scene && scene.props && scene.props.length) parts.push([0.1, propScore]);
+      const weight = parts.reduce((w, [k]) => w + k, 0);
+      overall = parts.reduce((t, [k, v]) => t + k * v, 0) / weight;
     } else {
-      overall = personScoreAvg * 0.6 + relationalScore * 0.2 + propScore * 0.1 + stabilityScore * 0.1;
+      blocking.push('simulation_mode'); // simulation yields no real score
     }
     overall = clamp01(overall);
 
@@ -174,49 +186,48 @@ export class PoseScorer {
     return result;
   }
 
-  // ---- per-person similarity (Gate 3 components) ----
-  _personSimilarity(person, target) {
-    const lm = person.landmarks;
-    const scale = person.scale || torsoScale(lm) || 1;
-    const tlm = target._cachedTargetLandmarks || buildTargetLandmarks(target);
-
-    // OKS
-    const oks = oksDistance(lm, tlm, scale);
-    // Bone-vector cosine similarity
-    const obsBones = computeCanonicalBones(lm);
-    const tgtBones = computeCanonicalBones(tlm);
-    const boneSim = cosineBoneSim(obsBones, tgtBones);
-    // Joint angles
-    const obsAng = computeCanonicalJointAngles(lm);
-    const tgtAng = target.canonicalSkeleton || {};
-    let angErr = 0, angN = 0;
-    for (const [j, t] of Object.entries(tgtAng)) {
-      if (obsAng[j] == null) continue;
-      angErr += Math.min(Math.abs(obsAng[j] - t), 180 - Math.abs(obsAng[j] - t)); angN++;
+  // ---- per-person similarity (Gate 3) ----
+  _targetViews(target, mirror) {
+    const cached = this._targets.get(target);
+    if (cached && cached.mirror === mirror) return cached.views;
+    const base = mirror ? this.opts.overlayYaw.front : this.opts.overlayYaw.rear;
+    const views = [];
+    for (const offset of this.opts.viewOffsets) {
+      const rig = rigTargetLandmarks(target.canonicalSkeleton, { yaw: base + offset, pitch: this.opts.overlayPitch, ...(this.opts.buildPose ? { buildPose: this.opts.buildPose } : {}) });
+      if (rig) views.push({ ...rig, view: { yaw: base + offset } });
     }
-    const angleSim = angN ? 1 - (angErr / angN) / 90 : 0;
-    // Root/torso orientation
-    const orientSim = rootOrientationSim(lm, target);
-    // Ground support (feet near bottom of frame & visible)
-    const supportSim = groundSupport(lm);
-    // Confidence of this person's measurement
-    const conf = meanVisibility(lm);
+    if (views.length) this._targets.set(target, { mirror, views });
+    return views;
+  }
 
-    const excluded = [];
-    const corrections = [];
-    // Generate corrections ONLY for visible joints with large angle error.
-    for (const [j, t] of Object.entries(tgtAng)) {
-      if (obsAng[j] == null) continue;
-      const kpDef = jointKeypoints(j);
-      const visible = kpDef.every((k) => (lm[k]?.visibility || lm[k]?.confidence || 0) >= this.opts.minLandmarkVisibility);
-      if (!visible) { excluded.push(`${j}_angle(invisible)`); continue; }
-      const err = Math.min(Math.abs(obsAng[j] - t), 180 - Math.abs(obsAng[j] - t));
-      if (err > 18) corrections.push({ joint: j, measured: Math.round(obsAng[j]), target: Math.round(t), delta: Math.round(err), hint: hintFor(j, obsAng[j], t) });
+  _personSimilarity(person, target, mirror) {
+    const lm = person.landmarks;
+    const confidence = meanVisibility(lm);
+    const views = this._targetViews(target, mirror);
+    if (!views.length) return { score: 0, confidence, components: {}, excluded: [], corrections: [], reason: 'target_unavailable' };
+    const best = bestMatch(lm, views, { minVisibility: this.opts.minLandmarkVisibility });
+    const { excluded, corrections } = this._corrections(lm, (best && best.target) || views[0]);
+    if (!best) return { score: 0, confidence, components: {}, excluded, corrections: [], reason: 'low_visibility' };
+    const { position, direction, compared } = best;
+    return { score: clamp01(best.similarity), confidence, components: { position, direction, compared }, excluded, corrections };
+  }
+
+  // Corrections compare the same quantity on both sides: the interior angle
+  // seen in the image. Joints that are hidden, or whose limb points towards the
+  // camera in the target, are excluded rather than guessed.
+  _corrections(lm, target) {
+    const excluded = [], corrections = [];
+    const observedAngles = computeCanonicalJointAngles(lm);
+    const targetAngles = computeCanonicalJointAngles(target.landmarks);
+    for (const [joint, points] of Object.entries(CANONICAL_JOINT_ANGLES)) {
+      if (!points.every((k) => (lm[k]?.visibility || lm[k]?.confidence || 0) >= this.opts.minLandmarkVisibility)) { excluded.push(`${joint}_angle(invisible)`); continue; }
+      if (foreshortened(points, target, this.opts.minBoneVisibleFraction)) { excluded.push(`${joint}_angle(towards_camera)`); continue; }
+      const measured = observedAngles[joint], wanted = targetAngles[joint];
+      const delta = Math.abs(measured - wanted);
+      if (delta > this.opts.minCorrectionDelta) corrections.push({ joint, measured: Math.round(measured), target: Math.round(wanted), delta: Math.round(delta), hint: hintFor(joint, measured, wanted) });
     }
     corrections.sort((a, b) => b.delta - a.delta);
-
-    const score = clamp01(0.4 * oks + 0.25 * boneSim + 0.2 * angleSim + 0.1 * orientSim + 0.05 * supportSim);
-    return { score, confidence: conf, components: { oks, boneSim, angleSim, orientSim, supportSim }, excluded, corrections };
+    return { excluded, corrections };
   }
 
   _relationalScore(observed, scene, assignment) {
@@ -274,81 +285,24 @@ function assignedPerson(observed, assignment, roleId) {
 function assignmentToAssignment(assignment) {
   return assignment && assignment.assignment ? assignment.assignment : [];
 }
-function cosineBoneSim(a, b) {
-  let sum = 0, n = 0;
-  for (const k of Object.keys(a)) {
-    if (!b[k]) continue;
-    const dot = a[k].x * b[k].x + a[k].y * b[k].y;
-    sum += (dot + 1) / 2; n++;
-  }
-  return n ? sum / n : 0;
+function foreshortened([a, v, c], target, minFraction) {
+  const { landmarks: p, points3d: q } = target;
+  return [[a, v], [c, v]].some(([m, n]) => {
+    const seen = Math.hypot(p[m].x - p[n].x, p[m].y - p[n].y);
+    const real = Math.hypot(q[m].x - q[n].x, q[m].y - q[n].y, q[m].z - q[n].z);
+    return seen < minFraction * real;
+  });
 }
-function rootOrientationSim(lm, target) {
-  const ls = lm.leftShoulder, rs = lm.rightShoulder;
-  if (!ls || !rs) return 0.5;
-  const dx = rs.x - ls.x;
-  const facing = Math.abs(dx) > 0.04 ? 1 : 0.4; // shoulders apart = facing camera
-  return target.rootRotation === 0 ? facing : 1 - facing;
-}
-function groundSupport(lm) {
-  const la = lm.leftAnkle, ra = lm.rightAnkle;
-  const v = (la?.visibility || 0) + (ra?.visibility || 0);
-  if (v < 0.5) return 0.5; // can't tell
-  const nearGround = ((la?.y || 0) + (ra?.y || 0)) / 2 > 0.8;
-  return nearGround ? 1 : 0.4;
-}
-function jointKeypoints(joint) {
-  return {
-    leftShoulder: ['leftShoulder', 'leftElbow', 'leftHip'],
-    rightShoulder: ['rightShoulder', 'rightElbow', 'rightHip'],
-    leftElbow: ['leftWrist', 'leftElbow', 'leftShoulder'],
-    rightElbow: ['rightWrist', 'rightElbow', 'rightShoulder'],
-    leftHip: ['leftKnee', 'leftHip', 'leftShoulder'],
-    rightHip: ['rightKnee', 'rightHip', 'rightShoulder'],
-    leftKnee: ['leftAnkle', 'leftKnee', 'leftHip'],
-    rightKnee: ['rightAnkle', 'rightKnee', 'rightHip'],
-    spine: ['leftHip', 'rightHip', 'leftShoulder', 'rightShoulder'],
-    neck: ['nose', 'leftShoulder', 'rightShoulder'],
-  }[joint] || [];
-}
+// Angles are interior angles: 180 is a straight limb, smaller is more bent.
 function hintFor(joint, measured, target) {
-  const delta = target - measured;
-  const map = {
-    leftShoulder: delta > 0 ? 'Raise your left arm' : 'Lower your left arm',
-    rightShoulder: delta > 0 ? 'Raise your right arm' : 'Lower your right arm',
-    leftElbow: delta > 0 ? 'Bend your left elbow more' : 'Straighten your left arm',
-    rightElbow: delta > 0 ? 'Bend your right elbow more' : 'Straighten your right arm',
-    leftHip: delta > 0 ? 'Shift your left hip out' : 'Bring your left hip in',
-    rightHip: delta > 0 ? 'Shift your right hip out' : 'Bring your right hip in',
-    leftKnee: delta > 0 ? 'Bend your left knee' : 'Straighten your left leg',
-    rightKnee: delta > 0 ? 'Bend your right knee' : 'Straighten your right leg',
+  const open = target > measured;
+  const side = joint.startsWith('left') ? 'left' : 'right';
+  const part = joint.replace(/^(left|right)/, '').toLowerCase();
+  const text = {
+    shoulder: open ? `Move your ${side} arm away from your body` : `Bring your ${side} arm closer to your body`,
+    elbow: open ? `Straighten your ${side} arm` : `Bend your ${side} elbow more`,
+    hip: open ? `Open your ${side} hip` : `Bend more at your ${side} hip`,
+    knee: open ? `Straighten your ${side} leg` : `Bend your ${side} knee more`,
   };
-  return map[joint] || `Adjust your ${joint}`;
-}
-
-// Expose target landmark builder for the role-assigner cache.
-export function buildTargetLandmarks(target) {
-  // delegate to role-assignment's _targetLandmarks by caching
-  // (imported lazily to avoid cycle at module load)
-  // Re-implemented here to keep scorer self-contained.
-  const sk = target.canonicalSkeleton || {};
-  const cx = (target.rootPosition && target.rootPosition.x) || 0.5;
-  const cy = (target.rootPosition && target.rootPosition.y) || 0.5;
-  const unit = 0.06;
-  const deg = (d) => (d * Math.PI) / 180;
-  const base = {
-    nose: { x: cx, y: cy - 3.2 * unit },
-    leftShoulder: { x: cx - unit, y: cy - 2 * unit }, rightShoulder: { x: cx + unit, y: cy - 2 * unit },
-    leftHip: { x: cx - 0.7 * unit, y: cy }, rightHip: { x: cx + 0.7 * unit, y: cy },
-    leftKnee: { x: cx - 0.7 * unit, y: cy + 2 * unit }, rightKnee: { x: cx + 0.7 * unit, y: cy + 2 * unit },
-    leftAnkle: { x: cx - 0.7 * unit, y: cy + 4 * unit }, rightAnkle: { x: cx + 0.7 * unit, y: cy + 4 * unit },
-    leftElbow: { x: cx - 2 * unit, y: cy - unit }, rightElbow: { x: cx + 2 * unit, y: cy - unit },
-    leftWrist: { x: cx - 2.5 * unit, y: cy }, rightWrist: { x: cx + 2.5 * unit, y: cy },
-  };
-  const rot = (o, p, ang, len) => ({ x: o.x + Math.cos(ang) * len, y: o.y + Math.sin(ang) * len });
-  if (sk.leftShoulder != null) { const a = deg(sk.leftShoulder); base.leftElbow = rot(base.leftShoulder, base.leftElbow, a, 1.6 * unit); base.leftWrist = rot(base.leftElbow, base.leftWrist, a + deg(sk.leftElbow || 0), 1.4 * unit); }
-  if (sk.rightShoulder != null) { const a = deg(sk.rightShoulder); base.rightElbow = rot(base.rightShoulder, base.rightElbow, a, 1.6 * unit); base.rightWrist = rot(base.rightElbow, base.rightWrist, a + deg(sk.rightElbow || 0), 1.4 * unit); }
-  if (sk.leftHip != null) { const a = deg(sk.leftHip); base.leftKnee = rot(base.leftHip, base.leftKnee, a, 2 * unit); base.leftAnkle = rot(base.leftKnee, base.leftAnkle, a + deg(sk.leftKnee || 0), 2 * unit); }
-  if (sk.rightHip != null) { const a = deg(sk.rightHip); base.rightKnee = rot(base.rightHip, base.rightKnee, a, 2 * unit); base.rightAnkle = rot(base.rightKnee, base.rightAnkle, a + deg(sk.rightKnee || 0), 2 * unit); }
-  return base;
+  return text[part] || `Adjust your ${side} ${part}`;
 }
