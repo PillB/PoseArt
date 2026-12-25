@@ -71,7 +71,7 @@ export default defineConfig({
     // Responsive viewport matrix.
     {
       name: 'responsive-chromium',
-      testMatch: /responsive\.spec\.js$/,
+      testMatch: /(responsive|pose-detail-cta)\.spec\.js$/,
       use: { ...devices['Desktop Chrome'] },
     },
     // Firefox — no-camera deterministic path (camera-journey, firefox tests only).
