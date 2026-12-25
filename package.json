@@ -5,7 +5,7 @@
   "description": "PoseArt — Solarize continuation. Real camera pose intelligence, multi-person partner coaching, constraint-based pose scenes.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "test": "vitest run",
@@ -27,7 +27,8 @@
     "test:process": "vitest run tests/process",
     "test:py": "python3 -m pytest -q tests/process",
     "lint": "eslint js scripts tests audit_harness eslint.config.js vitest.config.js",
-    "lint:py": "ruff check",
+    "lint:compare": "node scripts/review/lint-compare.mjs",
+    "lint:py": "ruff check --ignore-noqa",
     "serve": "bun run scripts/serve-local.js"
   },
   "devDependencies": {

@@ -12,7 +12,7 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 |---|---|
 | Reviews signed by the author | `review-roles.test.js`: the developer column may not hold D, V or A |
 | A missing or unreadable review counted as a pass | `review-result.test.js`: empty, doubled, truncated, copied and off-card results are "not reviewed" |
-| Checks loosened until they were green | `complexity-ceiling.test.js`: the ceiling is at most 10 and an inline comment cannot hide a function |
+| Checks loosened until they were green | `complexity-ceiling.test.js`: the ceiling is at most 10, and an inline comment, an ignored file or a weaker rule is noticed; `lint-compare.test.js`: a looser limit in the new commit does not help |
 | Tests that only search the source for a string | the new tests run the parser and the linter; the mutation check below shows that the document tests fail when the document is broken |
 | Known findings never tracked | `docs/process/FOLLOW_UPS.md`; no test, because a test cannot know what was not written down |
 
@@ -22,9 +22,9 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 
 **R3 Alternatives.** Two choices were compared by blind sessions with the order swapped (section 9 of the roles file). For the complexity limit, a baseline file would have made the lint green at once; the owner's rules forbid it. For the policy file, `AGENT.md` was rejected because it is the same file as `agent.md` on the owner's disk; `policy-files.test.js` fails when there is not exactly one.
 
-**R4 Red team.** Seven decisions with five objections each, in section 10 of the roles file. Five critics then attacked the draft (section 9). Tests that came out of it: a veto next to an off-card run is kept, one output handed in three times is rejected, and a serious finding outside the scope blocks a clean approval. All three failed before the parser was fixed.
+**R4 Red team.** Eight decisions with five objections each, in section 10 of the roles file. Five critics then attacked the draft (section 9). Tests that came out of it: a veto next to an off-card run is kept, one output handed in three times is rejected, and a serious finding outside the scope blocks a clean approval. All three failed before the parser was fixed. The trial reviews below added D8 and the tests listed there.
 
-**R5 Implement.** The parser is plain logic without dependencies; its command line has its own test for the exit codes.
+**R5 Implement.** The parser is plain logic without dependencies; its command line has its own test for the exit codes. `lint-compare.mjs` keeps the comparison apart from git and ESLint, and is tested on a small repository made for the test.
 
 **R6 Validate.** Numbers are in the pull request. There is no mutation tool in this repository (F6), so the structure test was checked by hand-made breaks. Each break was made in the real document, the tests were run, and the document was restored from a backup and compared byte by byte:
 
@@ -36,10 +36,24 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 | UXA gets a veto at G0b without a scope | caught | `G0b Problem and value evidence: UXA vetoes with no scope` |
 | One red-team item removed from D3 | caught | `D3: 4 items, need 5` |
 
-The restored document was identical each time.
+The restored document was identical each time. The check was repeated with the same result after the changes from the trial.
 
-**Trial reviewer runs.** Pending.
+The parser was broken by hand in 27 ways (a rule removed, a limit changed, an exit code swapped), and the tests failed each time. The breaks were chosen by the author, so this is not a mutation score.
 
-**R7 Future-proof.** What happens when things move: a renamed file makes its trigger path fail the test; Node older than 22 gives a clear error instead of an empty result; a second policy file fails the test; a new linter version that stops reporting complexity fails the ceiling test, because the function above the ceiling must be reported. Not covered: a reviewer model that changes silently (F1).
+**Trial reviewer runs.** The process was tried on its own first version, commit `925cde2`, with reviewer prompt 1.1. Because `master` has no policy yet, the reviewers read the rules from the change itself, this once.
+
+| Role | Gates | Level | Runs | Parsed result | Outcome |
+|---|---|---|---|---|---|
+| ADV | G1, G2 | A, D | 3 | VETO, VETO, VETO | verify the veto |
+| SEC | G1, G3b, G8 | V, D, V | 3 | VETO, VETO, APPROVE WITH CHANGES | verify the veto |
+| QRE | G3b, G6 | A, D | 1 | VETO | verify the veto |
+| PRL | G1 | V | 1 | APPROVE WITH CHANGES | changes first |
+| ARC | G1 | D | 1 | APPROVE WITH CHANGES | changes first |
+
+All nine blocks could be read at the first attempt. Each run was a fresh session with a read-only copy, a budget of 40 turns and the file list in its card; the order of the files varied between the runs of one role. The full cards for ADV and QRE are in `tests/fixtures/reviews/`, the log of all reviews is [`docs/reviews/`](reviews/README.md), and section 9 of the roles file lists what was found and what changed. A stricter rule that the author then added to the parser rejected the real QRE result by mistake; the recorded fixture caught it.
+
+The second round, on the commit with the changes, is recorded in the review log.
+
+**R7 Future-proof.** What happens when things move: a renamed file makes its trigger path fail the test; Node older than 22 gives a clear error instead of an empty result; a second policy file fails the test; a new linter version that stops reporting complexity fails the ceiling test, because the function above the ceiling must be reported; another Ruff version refuses to run, because `pyproject.toml` names the one in `requirements-dev.txt`. Not covered: a reviewer model that changes silently (F1).
 
 **R8 Report.** The pull request description. No test: it is a report.

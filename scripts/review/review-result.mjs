@@ -5,26 +5,38 @@
 //   node scripts/review/review-result.mjs card.json run1.txt [run2.txt ...]
 //
 // card.json: { "role", "gate", "artifact", "prompt-version", "model", "files": [...], "runs" }
-// Exit code: 0 approved, 1 something is still to do first (make the changes, verify the veto, or it was
-// advice only), 2 not reviewed.
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+// Exit code: 0 approved, with nothing left but low findings outside the scope; 1 something is still to do
+// first (make the changes, verify the veto, or it was advice only); 2 not reviewed.
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const VERDICTS = new Set(['APPROVE', 'APPROVE WITH CHANGES', 'VETO', 'ADVICE ONLY']);
 const REQUIRED = ['role', 'gate', 'artifact', 'prompt-version', 'verdict', 'findings'];
 const CARD = ['role', 'gate', 'artifact', 'prompt-version'];
+// Roles that decide or veto at a gate that asks for three runs. A test compares this with the matrix.
+export const THREE_RUNS = { G2: ['ADV'], G5: ['ADV', 'DSV'] };
 // Least to most severe. Disagreeing runs resolve to the most severe verdict (fail safe).
 const SEVERITY = ['APPROVE', 'ADVICE ONLY', 'APPROVE WITH CHANGES', 'VETO'];
 const FINDING = /^- \[(in-scope|out-of-scope)\] (critical|high|medium|low) \| [^|]+ \| [^|]+ \| [^|]+$/;
 const EXIT = { APPROVE: 0, 'APPROVE WITH CHANGES': 1, 'ADVICE ONLY': 1, 'VERIFY VETO': 1, 'NOT REVIEWED': 2 };
 
-function fields(body) {
-  const out = {};
-  for (const m of body.matchAll(/^([a-z-]+): (.+)$/gm)) {
-    if (m[1] in out) return { repeated: m[1] };
-    out[m[1]] = m[2].trim();
+const KEY = /^(role|gate|artifact|prompt-version|verdict|scope|findings): (.+)$/;
+// Anything that looks like the start or end of a result, however it is written, but not a line that starts
+// with the name of a file such as review-result.mjs.
+const MARKER = /^\W*(END[-\s]*)?(REVIEW[-\s]*RESULT\b|[Rr]eview[-\s]*[Rr]esult[:\s]*v\d)/;
+
+// Reads the block line by line. A line that is neither a known key nor a finding is an error and never
+// skipped, because the skipped line may be the one that says "critical".
+function readBody(body) {
+  const f = {}, findings = [];
+  for (const line of body.split('\n')) {
+    const [, key, value] = KEY.exec(line) ?? [];
+    if (key && key in f) return { error: `repeated key "${key}"` };
+    if (key) f[key] = value.trim();
+    else if (line.startsWith('- ')) findings.push(line);
+    else return { error: `unreadable line "${line}"` };
   }
-  return out;
+  return { f, findings };
 }
 
 function findingProblem(f, findings) {
@@ -34,11 +46,10 @@ function findingProblem(f, findings) {
 }
 
 function problems(f, findings) {
-  if (f.repeated) return `repeated key "${f.repeated}"`;
   const missing = REQUIRED.filter((k) => !f[k]);
   if (missing.length) return `missing ${missing.join(', ')}`;
   if (!VERDICTS.has(f.verdict)) return `unknown verdict "${f.verdict}"`;
-  if (!/^[0-9a-f]{7,40}$/.test(f.artifact)) return 'artifact is not a commit SHA';
+  if (!/^[0-9a-f]{40}$/.test(f.artifact)) return 'artifact is not a full commit SHA';
   const bad = findingProblem(f, findings);
   if (bad) return bad;
   const vetoOk = f.scope && findings.some((l) => l.startsWith('- [in-scope]'));
@@ -49,11 +60,11 @@ export function parseVerdict(text) {
   const clean = String(text).replace(/\r\n/g, '\n').trimEnd();
   const blocks = [...clean.matchAll(/^REVIEW-RESULT v1\n([\s\S]*?)\nEND-REVIEW-RESULT$/gm)];
   if (blocks.length !== 1) return { ok: false, reason: `${blocks.length} result blocks, need exactly 1` };
-  if (!clean.endsWith('END-REVIEW-RESULT')) return { ok: false, reason: 'text after the result block' };
-  const body = blocks[0][1];
-  const f = fields(body);
-  const findings = body.split('\n').filter((l) => l.startsWith('- '));
-  const reason = problems(f, findings);
+  if (!clean.endsWith(blocks[0][0])) return { ok: false, reason: 'text after the result block' };
+  const markers = clean.split('\n').filter((l) => MARKER.test(l)).length;
+  if (markers !== 2) return { ok: false, reason: `${markers - 2} extra result marker outside the block` };
+  const { error, f, findings } = readBody(blocks[0][1]);
+  const reason = error ?? problems(f, findings);
   return reason ? { ok: false, reason } : { ok: true, ...f, findings };
 }
 
@@ -64,8 +75,8 @@ function checkCard(card) {
   if (!Number.isInteger(card.runs) || card.runs < 1) throw new Error('card needs runs, the number of runs started');
 }
 
-// A finding inside the scope, or a serious one anywhere, rules out a clean approval.
-const needsWork = (line) => /^- \[in-scope\]|^- \[out-of-scope\] (critical|high) /.test(line);
+// Only a low finding outside the scope leaves an approval clean.
+const needsWork = (line) => !line.startsWith('- [out-of-scope] low ');
 
 function worstVerdict(valid, findings) {
   const floor = findings.some(needsWork) ? SEVERITY.indexOf('APPROVE WITH CHANGES') : 0;
@@ -83,27 +94,35 @@ function readRun(text, card) {
 function setProblems(texts, card) {
   const out = [];
   if (texts.length !== card.runs) out.push(`${texts.length} runs handed in, ${card.runs} started`);
-  if (new Set(texts.map((t) => String(t).trim())).size !== texts.length) out.push('two runs are the same text');
+  if (new Set(texts.map((t) => String(t).replace(/\s+/g, ' ').trim())).size !== texts.length) out.push('two runs are the same text');
+  for (const gate of card.gate.match(/G\d+[a-z]?/g) ?? []) {
+    if (card.runs < 3 && THREE_RUNS[gate]?.includes(card.role)) out.push(`${card.role} needs 3 runs at ${gate}`);
+  }
   return out;
 }
+
+const SAYS_VETO = /^\W*verdict\W+VETO\b/im;
 
 // k runs that were all started with the same run card. A valid VETO in any run goes to verification even
 // if another run broke or is missing (a majority vote would drop real defects). Otherwise every started
 // run must be present, distinct and valid, and the most severe verdict stands. The result carries all
-// findings, so that the decider sees them whatever the outcome.
+// findings and the text of broken runs, so that the decider sees them whatever the outcome.
 export function combineRuns(texts, card) {
   checkCard(card);
   const runs = texts.map((t) => readRun(t, card));
   const valid = runs.filter((r) => r.ok);
+  const broken = texts.filter((_, i) => !runs[i].ok).map(String);
   const reasons = [...runs.filter((r) => !r.ok).map((r) => r.reason), ...setProblems(texts, card)];
+  if (broken.some((t) => SAYS_VETO.test(t))) reasons.push('a broken run says VETO: read it before any re-run');
   const findings = valid.flatMap((r) => r.findings);
-  if (valid.some((r) => r.verdict === 'VETO')) return { outcome: 'VERIFY VETO', reasons, findings };
-  if (reasons.length) return { outcome: 'NOT REVIEWED', reasons, findings };
+  if (valid.some((r) => r.verdict === 'VETO')) return { outcome: 'VERIFY VETO', reasons, findings, broken };
+  if (reasons.length) return { outcome: 'NOT REVIEWED', reasons, findings, broken };
   const agree = new Set(valid.map((r) => r.verdict)).size === 1;
   return {
     outcome: worstVerdict(valid, findings),
     reasons: agree ? [] : ['runs disagree: the most severe verdict stands'],
     findings,
+    broken,
   };
 }
 
@@ -115,7 +134,8 @@ function main([cardPath, ...runPaths]) {
   return EXIT[result.outcome];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// realpathSync: started through a linked folder, the two paths differ and the tool would do nothing and exit 0.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {

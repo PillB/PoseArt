@@ -1,0 +1,92 @@
+**Run card**
+- Role: QRE. Gate: G3b, G6 (A at G3b, D at G6). Prompt version 1.1. Runs started: 1.
+- Artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535. The rules were read from the same commit.
+- Model: (name kept in the private run log), sampling settings not shown. Uncalibrated (F1).
+- Files read:
+  - `agent.md`, `CLAUDE.md`, `.gitignore`
+  - `docs/process/REVIEW_ROLES.md`, `docs/process/FOLLOW_UPS.md`, `docs/TRADEOFFS.md`
+  - all of `tests/process/`, `scripts/review/review-result.mjs`
+  - `eslint.config.js`, `pyproject.toml`, `package.json`, `vitest.config.js`
+  - parts of `bun.lock` and `pose-research-ci.yml`
+  - the diffs of the 21 Python scripts
+- Tools: shell, Vitest, ESLint 9.39.5, Ruff 0.16.9, pytest 9.1.1, Node 22.24. No network.
+- Budget: 40 turns, about 12 used.
+- Side effect: running pytest left an ignored `.ruff_cache/` in the working copy.
+
+**What held up**
+- The syntax trees of the 21 Python scripts match the base, apart from unused imports, `re.I` becoming `re.IGNORECASE`, and an equivalent `removeprefix`.
+- The FOLLOW_UPS table (135 functions in 57 files) matches ESLint exactly.
+- No existing test was deleted or loosened, and all 286 old tests pass.
+- 18 of 25 parser mutants were killed, including the main fail-closed rules.
+
+**Findings**
+
+1. **`npm test` fails on this commit (high).**
+   - A clean export gives 1 failed, 318 passed. The base gives 286 of 286.
+   - `review-result.test.js:166` reads `tests/fixtures/reviews/`, which is not in the commit. Nobody can break that behaviour and see the test fail, because it always fails.
+
+2. **The ceiling can be bypassed with every ceiling test green (high).** I added a function of complexity 21 to `merge_all.py`, and the tests caught it. They stopped catching it with any one of these:
+   - `# noqa: C901`
+   - Ruff `per-file-ignores`
+   - Ruff `extend-exclude`
+
+   In JavaScript, ignoring `js/app.js` or switching the rule off for `js/camera.js` also stays green. Ignoring `js/app.js` cuts the errors from 135 to 114, so QRE's error count would read it as an improvement. Changing the `lint` script to end in an always-true command also goes unnoticed.
+
+3. **Parser rules without a working test (high).** These mutants survive:
+   - In-scope findings no longer downgrade an approval. The only fixture is also "high", so the other half of the rule catches it.
+   - Findings are dropped from VERIFY VETO and NOT REVIEWED results.
+   - Severity "medium" is rejected.
+
+4. **QRE's own veto condition blocks this release (high).** The live commit's lint command lists 0 errors and this commit's lists 135. With the new config on both, it is 135 and 135. The code is no worse, but the clause does not say how to measure.
+
+5. **Ruff and pytest are unpinned (high at G3b, outside my scope).**
+   - The ledger says 31 Ruff findings; Ruff 0.16.9 lists 32.
+   - The rule set I remember as the older default (E4, E7, E9, F) gives 135 with C901, so the baseline depends on the version. I did not run an older binary.
+
+6. **The parser skips lines it cannot read (medium).** These all return APPROVE:
+   - `findings: 0` plus `* [in-scope] critical ...`
+   - an extra `Verdict: VETO` line
+   - text after the block that happens to end with the end marker
+
+7. **Parser and prompt define APPROVE differently (medium).**
+
+8. **"Fixed" without a test (medium).** Five red-team resolutions name no test, and one relies on a script that is not in the repository. The checking test accepts `Fixed: x`.
+
+9. **Node 20 is still declared as supported (medium).** I simulated it by removing `fs.globSync`; six more tests fail.
+
+10. **Structure tests miss gutted content (low).** Deleting all trigger rows but one passes, as does renaming the block marker in the prompt.
+
+**Not checked:** `docs/ROUNDS.md` (excluded by the prompt, so any mutation evidence there was not seen), Playwright tests, a real Node 20, a fresh `bun install`, and the cited sources.
+
+**Best alternative.** One `npm run check` command that lints the change and its merge base with the same config. It would compare findings by file and function, fail on any new one, and run in CI. That needs no stored baseline, so it respects the owner's rule, and it replaces the manual error count.
+
+**Strongest objection.** Most of these tests check the wording of a policy, not whether anyone follows it. No CI job runs them, and a merge publishes the site. This commit shows the cost: its own suite is red and nothing stopped it. An expert would put F2 (tests in CI) before the policy.
+
+**Five ways this review could be wrong**
+1. The missing recording may be planned as the next commit, made from reviews like this one. The finding would then be about order, though this commit still fails.
+2. I chose the mutants by hand, so the survival rate is not a mutation score.
+3. The evasions in finding 2 need a deliberate edit that a reviewer might notice.
+4. The G6 bar says "important test". I counted the parser's downgrade and reporting rules as important; ARC might not.
+5. Ruff's count could differ on the author's machine, through file modes or version, so 31 may have been right there.
+
+**What lifts the veto:** `npm test` green on the commit, plus fixes for findings 2, 3 and 4.
+
+REVIEW-RESULT v1
+role: QRE
+gate: G3b, G6
+artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535
+prompt-version: 1.1
+verdict: VETO
+scope: G6 bar, "For each important test, someone broke the behaviour and saw the test fail"; and QRE veto (1), a commit that "has not passed npm test"
+findings: 10
+- [in-scope] high | G6 bar and QRE veto (1): commit "has not passed npm test" | npx vitest run on a clean export gives 1 failed, 318 passed; tests/process/review-result.test.js:166 reads tests/fixtures/reviews/, which is not in the commit | commit at least one real recorded output with its .json, or remove this test until one exists
+- [in-scope] high | G6 bar; agent.md:82 "Never avoid it with an inline comment, an excluded file or a baseline" | an over-ceiling function stays hidden with all ceiling tests green via Python noqa, Ruff per-file-ignores, Ruff extend-exclude, or js/app.js in ESLint ignores (135 errors become 114); REVIEW_ROLES.md:550 calls this Fixed | run Ruff with --ignore-noqa, and check that every tracked source file is linted with the ceiling rule active
+- [in-scope] high | G6 bar: broken behaviour must make a test fail | parser mutants survive: in-scope findings no longer downgrade approval (review-result.mjs:68), findings dropped from VERIFY VETO and NOT REVIEWED results, severity medium rejected | add fixtures with in-scope medium and low findings, and assert findings on the veto and not-reviewed outcomes
+- [in-scope] high | QRE veto (1): "npm run lint lists more errors than the commit that is live now" | base 9a08330 with its own command lists 0 errors, this commit lists 135; with the new config on both it is 135 and 135 | in REVIEW_ROLES.md:190 say that both commits are measured with the new commit's lint command and config
+- [out-of-scope] high | G3b bar: "The version is fixed in the lockfile, the install command reads that lockfile" | Ruff and pytest are required by package.json:28 and 30 but have no version anywhere, and no install command was found in the docs; TRADEOFFS.md:12 says 31 Ruff findings, ruff 0.16.9 lists 32 | set required-version for Ruff, pin pytest, name the frozen install command, correct the count
+- [out-of-scope] medium | Section 7: a malformed block is not reviewed | review-result.mjs:23, 52 and 55 skip lines they cannot read: APPROVE with findings 0 plus a starred or indented critical finding, or a line "Verdict: VETO", gives APPROVE | reject any body line that is neither a known key nor a finding, and require the last line to equal the end marker
+- [out-of-scope] medium | Section 8: "APPROVE = no critical, high or medium finding" | review-result.mjs:68: APPROVE with an out-of-scope medium finding stays APPROVE, while an in-scope low one is downgraded | let severity medium or above decide in parser, section 7 and prompt alike
+- [out-of-scope] medium | agent.md:38: resolved with "a fix and a test that failed first" | REVIEW_ROLES.md:492, 498, 510, 532 and 538 say Fixed and name no test, 531 relies on a script that is not in the repository; decision-red-team.test.js:8 accepts "Fixed: x" | relabel these as Gap or name a test, and make the test require a named existing test file
+- [out-of-scope] medium | agent.md:86: a trade-off "made and not stated is a review failure" | package.json:8 allows Node 20, but tests/process/doc.js:8 throws below Node 22; with fs.globSync removed 6 more tests fail | raise engines to 22 or replace fs.globSync
+- [out-of-scope] low | review-roles.test.js:1: "so the review policy cannot rot silently" | tests stay green after deleting all trigger rows but one, or renaming the block marker in the section 8 prompt | assert a trigger for each guarded path, and parse the filled-in prompt template with the real parser
+END-REVIEW-RESULT

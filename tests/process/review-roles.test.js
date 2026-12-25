@@ -139,3 +139,57 @@ test('REVIEW_ROLES.md: at most 8 active specialist roles', () => {
     .filter(([id, f]) => !['OWN', 'ARC', 'DEV'].includes(id) && !/^dormant/i.test(f['Activates on']));
   assert.ok(active.length <= 8, `${active.length} active specialists: ${active.map(([id]) => id)}`);
 });
+
+// Which roles a change to one file calls: all rows whose pattern matches it.
+function rolesFor(md, file) {
+  const hit = triggerRows(md).filter(([t]) => {
+    const pattern = /^`([^`]+)`$/.exec(t)?.[1];
+    return pattern && matches(pattern).includes(file);
+  });
+  return new Set(hit.flatMap(([, who]) => who.match(/\b[A-Z]{3}\b/g) ?? []));
+}
+
+// Written by hand from what each file does and what each veto protects, not read from the document.
+const MUST_CALL = {
+  'index.html': ['UXA', 'SEC', 'PRL', 'ADV'], // privacy promises, consent and sign-in wording, HTML sinks
+  'js/app.js': ['UXA', 'SEC', 'PRL', 'ADV'], // countdown, capture, share, delete
+  'js/camera.js': ['PRL', 'ADV', 'DSV', 'DOM'], // camera, score, movement hints
+  'js/solarize/camera-source.js': ['PRL', 'ADV'], // opens the camera
+  'js/solarize/pose-scorer.js': ['DSV', 'ADV'],
+  'js/poses-data.js': ['DOM', 'PRL', 'SEC'], // texts, and the photo storage at its end
+  'js/auth.js': ['SEC', 'ADV', 'PRL'],
+  'scripts/inject-test-creds.js': ['SEC'], // runs while the site is published
+  'scripts/review/review-result.mjs': ['OWN', 'SEC', 'ADV', 'QRE'],
+  '.github/workflows/deploy.yml': ['OWN', 'SEC', 'ADV', 'QRE'],
+  'docs/process/REVIEW_ROLES.md': ['OWN', 'ARC', 'SEC', 'ADV', 'QRE'],
+  'agent.md': ['OWN', 'ARC', 'SEC', 'ADV', 'QRE'],
+  // Each of these can switch the checks off without touching a test.
+  'package.json': ['SEC', 'ADV', 'QRE'],
+  'vitest.config.js': ['SEC', 'ADV', 'QRE'],
+  'eslint.config.js': ['SEC', 'ADV', 'QRE'],
+  'pyproject.toml': ['SEC', 'ADV', 'QRE'],
+};
+
+const uncalled = (md) => Object.entries(MUST_CALL).flatMap(([file, ids]) => {
+  const called = rolesFor(md, file);
+  return ids.filter((id) => !called.has(id)).map((id) => `${file} does not call ${id}`);
+});
+
+test('fixture: a file that calls too few roles is caught', () => {
+  assert.ok(uncalled(GOOD).includes('package.json does not call SEC'));
+  assert.deepEqual([...rolesFor(GOOD, 'package.json')], ['BBB']);
+});
+
+test('REVIEW_ROLES.md: a veto is reachable from the files it protects', () => {
+  assert.deepEqual(uncalled(DOC), []);
+});
+
+test('REVIEW_ROLES.md: files that can switch the checks off are guarded and need the owner', () => {
+  const guarded = /\*\*Guarded files\*\*[^\n]+/.exec(DOC)?.[0] ?? '';
+  const excluded = /^2\. this review process[^\n]+/m.exec(DOC)?.[0] ?? '';
+  for (const path of ['agent.md', 'CLAUDE.md', 'docs/process/', 'scripts/review/', 'tests/process/', 'package.json',
+    'vitest.config.js', 'eslint.config.js', 'pyproject.toml']) {
+    assert.ok(guarded.includes(`\`${path}\``), `${path} is not guarded`);
+    assert.ok(excluded.includes(`\`${path}\``), `${path} is covered by the standing approval`);
+  }
+});

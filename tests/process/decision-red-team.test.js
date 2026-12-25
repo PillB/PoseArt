@@ -7,6 +7,13 @@ import { matches, read } from './doc.js';
 // The label must open the resolution, that is, follow the end of a sentence.
 const RESOLUTION = /[.?!)] (?:Fixed: |Does not apply: |Trade-off T\d+: |Gap: )\S/;
 
+// "Fixed" is a claim about behaviour, so it names the test that would fail if the fix were undone.
+function unprovenFix(text) {
+  const fix = /[.?!)] Fixed: (.+)$/.exec(text)?.[1];
+  if (!fix) return false;
+  return ![...fix.matchAll(/`(tests\/[^`]+)`/g)].some((m) => matches(m[1]).length > 0);
+}
+
 function redTeamSections(md) {
   return md.split(/^(?=## )/m).filter((s) => /^## .*Decision red team/i.test(s));
 }
@@ -17,7 +24,9 @@ function decisionProblems(block) {
   const out = items.length < 5 ? [`${id}: ${items.length} items, need 5`] : [];
   items.forEach((item, i) => {
     if (!item.startsWith(`${i + 1}. `)) out.push(`${id}: item ${i + 1} is misnumbered`);
-    if (!RESOLUTION.test(item.replace(/\s+/g, ' '))) out.push(`${id}: item ${i + 1} has no resolution label`);
+    const text = item.replace(/\s+/g, ' ').trim();
+    if (!RESOLUTION.test(text)) out.push(`${id}: item ${i + 1} has no resolution label`);
+    if (unprovenFix(text)) out.push(`${id}: item ${i + 1} says Fixed but names no existing test`);
   });
   return out;
 }
@@ -34,11 +43,11 @@ const ledgerIds = (md) => [...md.matchAll(/^\| (T\d+) \|/gm)].map((m) => m[1]);
 
 const GOOD = `## 10. Decision red team
 ### D1 — A choice
-1. It could fail. Fixed: test a.
+1. It could fail. Fixed: \`tests/process/doc.js\` covers it.
 2. It could drift. Does not apply: the file is static.
 3. It could cost. Trade-off T1: accepted.
 4. It is unmeasured. Gap: no data yet.
-5. It could be slow. Fixed: test b.
+5. It could be slow. Fixed: see \`tests/process/doc.js\`.
 `;
 
 test('fixture: a complete decision passes', () => {
@@ -47,10 +56,12 @@ test('fixture: a complete decision passes', () => {
 });
 
 test('fixture: a missing item, a missing label and an empty section are caught', () => {
-  assert.match(redTeamProblems(GOOD.replace('5. It could be slow. Fixed: test b.\n', '')).join(), /D1: 4 items/);
+  assert.match(redTeamProblems(GOOD.replace('5. It could be slow. Fixed: see `tests/process/doc.js`.\n', '')).join(), /D1: 4 items/);
   assert.match(redTeamProblems(GOOD.replace('Gap: no data yet.', 'We should test this.')).join(), /item 4 has no resolution/);
-  assert.match(redTeamProblems(GOOD.replace('Fixed: test a.', 'It was Fixed: long ago')).join(), /item 1 has no resolution/);
+  assert.match(redTeamProblems(GOOD.replace('Fixed: `tests/process/doc.js` covers it.', 'It was Fixed: long ago')).join(), /item 1 has no resolution/);
   assert.match(redTeamProblems(GOOD.replace('4. It is', '6. It is')).join(), /item 4 is misnumbered/);
+  assert.match(redTeamProblems(GOOD.replace('`tests/process/doc.js` covers it', 'the rule says so')).join(), /item 1 says Fixed but names no existing test/);
+  assert.match(redTeamProblems(GOOD.replace('`tests/process/doc.js` covers it', '`tests/process/gone.js` covers it')).join(), /item 1 says Fixed/);
   assert.match(redTeamProblems('## 10. Decision red team\nTo do.\n').join(), /no decision/);
 });
 

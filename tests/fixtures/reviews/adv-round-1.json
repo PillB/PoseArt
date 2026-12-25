@@ -1,0 +1,28 @@
+{
+  "card": {
+    "role": "ADV",
+    "gate": "G1, G2",
+    "artifact": "925cde2cd6a46b75ca7e0ec6e89f91b078fa8535",
+    "prompt-version": "1.1",
+    "model": "(name kept in the private run log)",
+    "files": [
+      "CLAUDE.md",
+      "agent.md",
+      "docs/TRADEOFFS.md",
+      "docs/process/FOLLOW_UPS.md",
+      "docs/process/REVIEW_ROLES.md",
+      "eslint.config.js",
+      "package.json",
+      "pyproject.toml",
+      "scripts/review/review-result.mjs",
+      "tests/process/"
+    ],
+    "runs": 3
+  },
+  "runs": [
+    "adv-round-1-run-1.txt",
+    "adv-round-1-run-2.txt",
+    "adv-round-1-run-3.txt"
+  ],
+  "outcome": "VERIFY VETO"
+}

@@ -1,6 +1,7 @@
 # Lint settings only: PoseArt ships no Python. The 23 files in scripts/ are one-off build and data tools.
 
 [tool.ruff]
+required-version = "==0.16.9" # the version in requirements-dev.txt
 include = ["scripts/**/*.py", "tests/**/*.py", "audit_harness/**/*.py"]
 
 [tool.ruff.lint]
