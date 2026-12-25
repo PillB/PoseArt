@@ -125,8 +125,18 @@ describe('pictures as phones send them', () => {
     const lm = imitation(rig, library.contrapposto); for (const n of ['leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle']) lm[n].visibility = lm[n].confidence = 0.05;
     for (const id of [ID, 'prayer-kneeling', 'p11-armchair-s4-one-leg-kicked-up-armrest']) {
       const r = call(new PoseScorer(), lm, buildScene(id, library[id]));
-      expect(r.eligible).toBe(false); expect(r.blockingReasons).toContain('body_not_fully_visible');
+      expect(r.eligible).toBe(false); expect(r.blockingReasons).toContain('body_unclear');
     }
+  });
+  it('says straighten only when the arm of the figure is straight', () => {
+    const say = (wanted, shown) => { const pose = (leftElbow) => ({ joints: { leftShoulder: 80, leftElbow } }); return call(new PoseScorer(), imitation(rig, pose(shown)), buildScene('arm', pose(wanted))).topCorrections.map((c) => c.hint).join(); };
+    expect(say(40, 130)).toMatch(/Straighten your right arm/);
+    expect(say(70, 130)).toMatch(/Bend your right elbow less/);
+    expect(say(130, 70)).toMatch(/Bend your right elbow more/);
+  });
+  it('a nose in front of the head, where real noses are, does not count as a wrong limb', () => {
+    const lying = library['supine-one-knee-up'] ? 'supine-one-knee-up' : 'sphinx-pose';
+    expect(call(new PoseScorer(), imitation(rig, library[lying], { human: true, distance: 2.5 }), buildScene(lying, library[lying])).eligible).toBe(true);
   });
   it('one arm pointing clearly the wrong way stops the photo', () => {
     const joints = { ...library['tpose-stand']?.joints, leftShoulder: 60, rightShoulder: 60 };

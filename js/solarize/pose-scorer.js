@@ -15,7 +15,9 @@ import {
 } from './canonical-schema.js';
 import { contactSatisfied } from './role-assignment.js';
 import { rigTargetLandmarks } from './target-rig.js';
-import { bestMatch, inPictureUnits } from './pose-match.js';
+import { bestMatch, inPictureUnits, matchPose } from './pose-match.js';
+
+const STANDING = { canonicalSkeleton: {} }; // the figure with every joint at rest
 
 const DEFAULTS = {
   minPersonConfidence: 0.35,
@@ -23,7 +25,7 @@ const DEFAULTS = {
   personCountRequired: null,        // derived from scene
   scoreThresholdAutoCapture: 0.82,  // 82%
   confidenceThresholdAutoCapture: 0.6,
-  framingMargin: 0.06,              // landmarks within [margin, 1-margin] count as in-frame
+  framingMargin: 0.03,              // landmarks within [margin, 1-margin] count as in-frame; the outline's head is at 0.05
   temporalHoldFrames: 6,            // ~0.2s @30fps
   landmarkStabilityWindow: 8,
   overlayYaw: { front: -20, rear: 20 }, // must equal camera.js _drawGhostOverlay
@@ -31,6 +33,7 @@ const DEFAULTS = {
   viewOffsets: [-20, 0, 20],            // turns of the target figure to try
   pitchOffsets: [-15, 0, 15],           // phones are rarely at the height the overlay assumes
   minFigureCoverage: 0.8,               // share of the figure's limbs that must be visible to capture
+  plainStanding: 0.95,                  // figures this close to just standing are exempt from the standing check
   minCorrectionDelta: 18,               // degrees
   minBoneVisibleFraction: 0.5,          // below this a limb points at the camera
 };
@@ -96,6 +99,7 @@ export class PoseScorer {
         const person = assignedPerson(observed, assignment, target.roleId);
         if (!person) { perPersonScores.push({ roleId: target.roleId, score: 0, reason: 'not_assigned' }); continue; }
         const cmp = this._personSimilarity(person, target, mirror, aspect);
+        if (required === 1 && !cmp.reason && this._justStanding(person, target, cmp, mirror, aspect)) cmp.reason = 'just_standing';
         if (cmp.reason) blocking.push(cmp.reason);
         perPersonScores.push({ roleId: target.roleId, score: cmp.score, components: cmp.components });
         perPersonDetails.push({ roleId: target.roleId, ...cmp });
@@ -190,15 +194,30 @@ export class PoseScorer {
   _targetViews(target, mirror) {
     const cached = this._targets.get(target);
     if (cached && cached.mirror === mirror) return cached.views;
+    const views = this._figureViews(target.canonicalSkeleton, mirror);
+    if (views.length) this._targets.set(target, { mirror, views });
+    return views;
+  }
+
+  _figureViews(joints, mirror) {
     const base = mirror ? this.opts.overlayYaw.front : this.opts.overlayYaw.rear;
     const views = [];
     for (const pitchOffset of this.opts.pitchOffsets) for (const offset of this.opts.viewOffsets) {
       const view = { yaw: base + offset, pitch: this.opts.overlayPitch + pitchOffset };
-      const rig = rigTargetLandmarks(target.canonicalSkeleton, { ...view, ...(this.opts.buildPose ? { buildPose: this.opts.buildPose } : {}) });
+      const rig = rigTargetLandmarks(joints, { ...view, ...(this.opts.buildPose ? { buildPose: this.opts.buildPose } : {}) });
       if (rig) views.push({ ...rig, view });
     }
-    if (views.length) this._targets.set(target, { mirror, views });
     return views;
+  }
+
+  // Many figures are mostly upright, so somebody who has not started posing
+  // already resembles them. If plain standing fits better than the asked pose,
+  // the person is just standing.
+  _justStanding(person, target, cmp, mirror, aspect) {
+    if (cmp.score < this.opts.scoreThresholdAutoCapture) return false;
+    const standing = this._targetViews(STANDING, mirror), own = this._targetViews(target, mirror);
+    if (!standing.length || matchPose(standing[0].landmarks, own[0].landmarks).similarity >= this.opts.plainStanding) return false;
+    return bestMatch(inPictureUnits(person.landmarks, aspect), standing, { minVisibility: this.opts.minLandmarkVisibility }).similarity > cmp.score;
   }
 
   _personSimilarity(person, target, mirror, aspect) {
@@ -212,7 +231,7 @@ export class PoseScorer {
     const { position, direction, worst, coverage, compared } = best;
     // Hidden legs are not matching legs: show the score, but never capture on it.
     const unseen = coverage < this.opts.minFigureCoverage || limbsHidden(lm, this.opts.minLandmarkVisibility);
-    const reason = unseen ? 'body_not_fully_visible' : undefined;
+    const reason = unseen ? whyUnseen(person.landmarks, this.opts.minLandmarkVisibility) : undefined;
     return { score: clamp01(best.similarity), confidence, components: { position, direction, worst, coverage, compared }, excluded, corrections, reason };
   }
 
@@ -272,11 +291,19 @@ function meanVisibility(lm) {
   for (const name of CANONICAL_LANDMARKS) { s += (lm[name]?.visibility || lm[name]?.confidence || 0); n++; }
   return n ? s / n : 0;
 }
-// Both legs or both arms out of sight. Coverage alone misses this when the
-// figure's legs point at the camera and take up little of the picture.
+// Both feet or both arms out of sight. Coverage alone misses this when the
+// figure's legs point at the camera and take up little of the picture. One
+// hidden leg is allowed: from the side it is behind the other one, and a real
+// detector lost it in 47% of side-on pictures that showed the whole body.
 function limbsHidden(lm, minVisibility) {
   const hidden = (n) => (lm[n]?.visibility || lm[n]?.confidence || 0) < minVisibility;
-  return [['Knee', 'Ankle'], ['Elbow', 'Wrist']].some((parts) => parts.every((p) => hidden('left' + p) && hidden('right' + p)));
+  return [['Ankle'], ['Elbow', 'Wrist']].some((parts) => parts.every((p) => hidden('left' + p) && hidden('right' + p)));
+}
+// Stepping back helps only if the hidden part is at the edge of the picture.
+function whyUnseen(lm, minVisibility, edge = 0.05) {
+  const atEdge = (p) => Math.min(p.x, p.y, 1 - p.x, 1 - p.y) < edge;
+  const hidden = ['Elbow', 'Wrist', 'Knee', 'Ankle'].flatMap((n) => [lm['left' + n], lm['right' + n]]).filter((p) => p && (p.visibility || p.confidence || 0) < minVisibility);
+  return hidden.some(atEdge) ? 'body_not_fully_visible' : 'body_unclear';
 }
 function inFrame(lm, margin) {
   for (const name of ['leftAnkle', 'rightAnkle', 'nose']) {
@@ -305,14 +332,14 @@ function foreshortened([a, v, c], target, minFraction) {
 }
 // Angles are interior angles: 180 is a straight limb, smaller is more bent.
 function hintFor(joint, measured, target) {
-  const open = target > measured;
+  const open = target > measured, straight = target >= 160; // "straighten" only if the figure's own limb is straight
   const side = joint.startsWith('left') ? 'left' : 'right';
   const part = joint.replace(/^(left|right)/, '').toLowerCase();
   const text = {
     shoulder: open ? `Move your ${side} arm away from your body` : `Bring your ${side} arm closer to your body`,
-    elbow: open ? `Straighten your ${side} arm` : `Bend your ${side} elbow more`,
+    elbow: open ? (straight ? `Straighten your ${side} arm` : `Bend your ${side} elbow less`) : `Bend your ${side} elbow more`,
     hip: open ? `Open your ${side} hip` : `Bend more at your ${side} hip`,
-    knee: open ? `Straighten your ${side} leg` : `Bend your ${side} knee more`,
+    knee: open ? (straight ? `Straighten your ${side} leg` : `Bend your ${side} knee less`) : `Bend your ${side} knee more`,
   };
   return text[part] || `Adjust your ${side} ${part}`;
 }

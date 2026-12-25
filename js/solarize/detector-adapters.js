@@ -107,8 +107,12 @@ export function adaptOnnxCoco(payload, opts = {}) {
 }
 
 // ---- Finalize: apply mirror/rotation, compute root/scale/quality --------
+// A coordinate that is not a number is a joint that was not seen. Let through,
+// one NaN stays in the tracker's average and breaks every later frame.
+const seenOnly = (lm) => Object.fromEntries(Object.entries(lm).map(([name, p]) => [name, Number.isFinite(p.x) && Number.isFinite(p.y) ? p : { x: 0, y: 0, z: null, visibility: 0, confidence: 0 }]));
+
 function finalizePerson(lm, opts, bbox, payload) {
-  let out = lm;
+  let out = seenOnly(lm);
   if (opts.mirror) out = mirrorLandmarks(out);
   if (opts.rotation) out = rotateLandmarks(out, opts.rotation);
 
@@ -189,7 +193,9 @@ export function estimateFacing(lm) {
 // ---- Aggregate scene adapter (one frame → array of ObservedPerson) -------
 export function adaptDetectionFrame(detection, opts = {}) {
   if (!detection) return [];
-  if (detection.model === 'movenet-multipose') return adaptMoveNetMultiPose(detection, opts);
+  // The runtimes put people in `persons` for both models; bare keypoints are the older shape.
+  if (/^movenet-/.test(detection.model) && Array.isArray(detection.persons)) return adaptMoveNetMultiPose(detection, opts);
+  if (detection.model === 'movenet-multipose') return [];
   if (detection.model === 'mediapipe-pose') return [adaptMediaPipePose(detection, opts)];
   if (detection.model === 'movenet-singlepose') return [adaptMoveNet(detection, opts)];
   if (detection.model === 'onnx-coco') return [adaptOnnxCoco(detection, opts)];

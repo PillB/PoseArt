@@ -95,12 +95,13 @@ function directionAgreement(names, observed, target, clearLimb) {
   const limbs = LIMBS.filter(([a, b]) => target[a] && target[b]).map((l) => ({ l, length: size(span(target, l)) }));
   const drawn = limbs.reduce((s, x) => s + x.length, 0), clear = (clearLimb * drawn) / limbs.length;
   const seen = limbs.filter(({ l, length }) => length && ok.has(l[0]) && ok.has(l[1]) && size(span(observed, l)))
-    .map(({ l, length }) => ({ length, agree: agreement(span(target, l), span(observed, l)) }));
+    .map(({ l, length }) => ({ l, length, agree: agreement(span(target, l), span(observed, l)) }));
   if (!seen.length) return { direction: 0, worst: 0, coverage: 0 };
   const weight = seen.reduce((s, x) => s + x.length, 0);
   return {
     direction: seen.reduce((s, x) => s + x.length * x.agree, 0) / weight,
-    worst: Math.min(1, ...seen.filter((x) => x.length >= clear).map((x) => x.agree)),
+    // Not the nose: the figure's is in the middle of its head, a real one in front.
+    worst: Math.min(1, ...seen.filter((x) => x.length >= clear && !x.l.includes('nose')).map((x) => x.agree)),
     coverage: weight / drawn,
   };
 }

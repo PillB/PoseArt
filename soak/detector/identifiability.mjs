@@ -18,6 +18,7 @@ const swap = (n) => (n.startsWith('left') ? 'right' + n.slice(4) : n.startsWith(
 // (Drillis & Contini 1964, as tabulated in Winter, Biomechanics and Motor Control).
 const HUMAN = { leftElbow: ['leftShoulder', 0.87], leftWrist: ['leftElbow', 0.82], rightElbow: ['rightShoulder', 0.87], rightWrist: ['rightElbow', 0.82], leftKnee: ['leftHip', 1.1], leftAnkle: ['leftKnee', 1.13], rightKnee: ['rightHip', 1.1], rightAnkle: ['rightKnee', 1.13] };
 const TRUNK = 0.88;
+const AT_REST = Object.fromEntries(['spine', 'hips', 'neck', 'leftShoulder', 'rightShoulder', 'shoulderFwdL', 'shoulderFwdR', 'leftElbow', 'rightElbow', 'hipAbductL', 'hipAbductR', 'leftHip', 'rightHip', 'leftKnee', 'rightKnee'].map((j) => [j, 0]));
 const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k });
 const mid = (a, b) => lerp(a, b, 0.5);
 
@@ -38,7 +39,8 @@ export function humanBody(s) {
 // width and height separately, as detectors do. convention 'screen' keeps the
 // rig's screen-side names, which is what the old test fixtures used.
 export function imitation(rig, pose, { yaw = OVERLAY_YAW, pitch = 5, cx = 0.5, cy = 0.5, height = 0.7, noise = 0, jointError = 0, convention = 'person', aspect = 1, human = false, distance = 0, rand = Math.random } = {}) {
-  const joints = { ...(pose.joints || {}) };
+  // A joint the pose does not mention is at rest, and people get it wrong too.
+  const joints = { ...(jointError ? AT_REST : {}), ...(pose.joints || {}) };
   if (jointError) for (const k of Object.keys(joints)) joints[k] += gaussian(rand) * jointError;
   const built = rig._internals.buildPose(joints), s = human ? humanBody(built) : built;
   const long = (a, b) => Math.hypot(s[a].x - s[b].x, s[a].y - s[b].y, s[a].z - s[b].z), stature = (long('leftHip', 'leftKnee') + long('leftKnee', 'leftAnkle')) / 0.49;
@@ -72,27 +74,28 @@ export function buildScene(id, pose) {
   });
 }
 
-// scoreFn(landmarks, poseId) -> number, higher = better match. `imitate` holds
+// scoreFn(landmarks, poseId) -> number, or { score, pass }; higher = better match. `imitate` holds
 // the conditions under which people are imitated (error, camera, picture shape).
 export function evaluateIdentifiability({ scoreFn, library, rig, ids, queries = 200, seed = 20261225, yawSpread = 0, pitchSpread = 0, threshold = null, ...imitate }) {
   const rand = mulberry32(seed);
   const pool = ids || Object.keys(library).filter((id) => library[id].joints && library[id].category !== 'couple');
   const shuffled = [...pool].map((id) => [rand(), id]).sort((a, b) => a[0] - b[0]).slice(0, queries).map((x) => x[1]);
+  const judge = (lm, id) => { const r = scoreFn(lm, id); return typeof r === 'number' ? { score: r, pass: r >= threshold } : r; };
   const rows = [];
   for (const q of shuffled) {
     const lm = imitation(rig, library[q], { ...imitate, rand, yaw: OVERLAY_YAW + (rand() * 2 - 1) * yawSpread, pitch: 5 + (rand() * 2 - 1) * pitchSpread, cx: 0.45 + rand() * 0.1, cy: 0.47 + rand() * 0.06, height: 0.55 + rand() * 0.25 });
-    const own = scoreFn(lm, q);
-    const others = pool.filter((i) => i !== q).map((i) => ({ s: scoreFn(lm, i), near: library[i].category === library[q].category }));
+    const { score: own, pass } = judge(lm, q);
+    const others = pool.filter((i) => i !== q).map((i) => { const r = judge(lm, i); return { s: r.score, pass: r.pass, near: library[i].category === library[q].category }; });
     const rank = 1 + others.filter((o) => o.s > own).length + others.filter((o) => o.s === own).length / 2;
-    rows.push({ pose: q, own, rank, others });
+    rows.push({ pose: q, own, pass, rank, others });
   }
-  const ci = (f, kind = bootstrapCI) => kind(rows.map(f), rand), yes = (f) => ci((r) => (f(r) ? 1 : 0), wilsonCI), passed = (os) => (os.length ? mean(os.map((o) => (o.s >= threshold ? 1 : 0))) : 0);
+  const ci = (f, kind = bootstrapCI) => kind(rows.map(f), rand), yes = (f) => ci((r) => (f(r) ? 1 : 0), wilsonCI), passed = (os) => (os.length ? mean(os.map((o) => (o.pass ? 1 : 0))) : 0);
   return {
     library: pool.length, queries: rows.length, yawSpread, pitchSpread, ...imitate, seed,
     chanceTop1: 1 / pool.length,
     top1: yes((r) => r.rank <= 1), top5: yes((r) => r.rank <= 5),
     aucOwnVsOther: ci((r) => auc([r.own], r.others.map((o) => o.s))), ownScore: ci((r) => r.own),
-    ...(threshold == null ? {} : { threshold, truePositive: yes((r) => r.own >= threshold), falsePositive: ci((r) => passed(r.others)), falsePositiveSameCategory: ci((r) => passed(r.others.filter((o) => o.near))), anyWrongPasses: yes((r) => r.others.some((o) => o.s >= threshold)) }),
+    truePositive: yes((r) => r.pass), falsePositive: ci((r) => passed(r.others)), falsePositiveSameCategory: ci((r) => passed(r.others.filter((o) => o.near))), anyWrongPasses: yes((r) => r.others.some((o) => o.pass)),
     rows,
   };
 }

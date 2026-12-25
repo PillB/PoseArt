@@ -104,12 +104,14 @@ export class SolarizeEngine {
     }
     const personCount = tracks.length;
     const requiredCount = this.scene?.targetPeople?.length || 1;
-    const capture = this.captureGate.evaluate({ alignment, profile: this.profile, frameTs, dtMs: this._lastDtMs, personCount, requiredCount, contactsSatisfied });
-    const hints = this.coach.decide({ alignment, assignment, mirror: this.mirror, observedByRole });
-
-    // FPS bookkeeping
+    // Time since the previous frame, known before the gate decides: after a long
+    // break the first frame must not complete a hold that started before it.
     if (frameTs && this._lastFrameTs) this._lastDtMs = Math.max(1, frameTs - this._lastFrameTs);
     this._lastFrameTs = frameTs;
+    const capture = this.captureGate.evaluate({ alignment, profile: this.profile, frameTs, dtMs: this._lastDtMs, personCount, requiredCount, contactsSatisfied });
+    const hints = this.coach.decide({ alignment, assignment, mirror: this.mirror, observedByRole, gateReason: capture.reason });
+
+    // FPS bookkeeping
     this.runtimeInfo.inferenceCount++;
     if (this.model.lastLatencyMs) { this.runtimeInfo.lastLatencyMs = this.model.lastLatencyMs; this._fpsWindow.push(this.model.lastLatencyMs); if (this._fpsWindow.length > 30) this._fpsWindow.shift(); const avg = this._fpsWindow.reduce((a,b)=>a+b,0)/this._fpsWindow.length; this.runtimeInfo.inferenceFps = avg ? 1000/avg : 0; }
     this.runtimeInfo.modelReady = this.model.ready; this.runtimeInfo.fatalError = this.model.fatalError; this.runtimeInfo.backend = this.model.backend;
@@ -132,7 +134,7 @@ export class SolarizeEngine {
   async processFrame(frame) {
     const input = frame || {};
     const standIn = this._followModel();
-    if (!standIn && !this._canScore()) return this._simulationResult(input.timestamp || 0);
+    if (!(standIn ? this.model.ready : this._canScore())) return this._simulationResult(input.timestamp || 0);
     const ts = input.timestamp || performance.now();
     const detection = await this.model.detect(frame);
     if (standIn) return this._standInResult(detection, ts);

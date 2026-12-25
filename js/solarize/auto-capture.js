@@ -14,69 +14,69 @@ const DEFAULTS = {
   recentTrackSwitchBlockMs: 800,
   staleInferenceMs: 500,        // a frame older than this is stale
   contactInstabilityBlockFrames: 3,
-  rearmMarginScore: 0.1,        // after a photo, leave the pose by this much before the next one
+  rearmMarginScore: 0.1,        // after a photo, the score must drop by this much...
+  rearmMs: 1000,                // ...for this long before the next photo
 };
 
 export class AutoCaptureGate {
   constructor(opts = {}) {
     this.opts = { ...DEFAULTS, ...opts };
-    this.holdMs = 0;
-    this.lastCaptureAt = 0;
-    this.lastTrackSwitchAt = -Infinity;   // no false block before a real switch occurs
-    this.contactUnstableFrames = 0;
-    this.lastBlockReason = 'not_started';
-    this.captured = false;                // one photo per time the pose is reached
+    this.reset();
   }
 
   reset() {
-    this.holdMs = 0; this.lastCaptureAt = 0; this.lastTrackSwitchAt = -Infinity; this.captured = false;
+    this.holdMs = 0; this.lastCaptureAt = 0;
+    this.lastTrackSwitchAt = -Infinity;   // no false block before a real switch occurs
     this.contactUnstableFrames = 0; this.lastBlockReason = 'not_started';
+    this.rearm();
   }
+
+  // Allow the next photo without leaving the pose first (for a Retake button).
+  rearm() { this.capturedScore = null; this.awayMs = 0; }
 
   // notify a role/track switch happened this frame
   notifyTrackSwitch(ts) { this.lastTrackSwitchAt = ts; this.holdMs = 0; }
 
-  _stillInCapturedPose(alignment) {
-    if (alignment.overallScore / 100 < this.opts.scoreThreshold - this.opts.rearmMarginScore) this.captured = false;
-    return this.captured;
-  }
-
   notifyContactInstability() { this.contactUnstableFrames++; }
   notifyContactStable() { this.contactUnstableFrames = 0; }
 
+  // One photo per time the pose is reached: holding still must not take one
+  // every 1.2 s. "Left the pose" means nobody there, something blocking, or a
+  // clearly lower score, for a while: one bad frame is not leaving.
+  _updateRearm(inPose, score, dtMs) {
+    if (this.capturedScore === null) return;
+    const leftBelow = Math.min(this.opts.scoreThreshold, this.capturedScore - this.opts.rearmMarginScore);
+    this.awayMs = inPose && score >= leftBelow ? 0 : this.awayMs + (dtMs || 33);
+    if (this.awayMs >= this.opts.rearmMs) this.rearm();
+  }
+
+  _block(reason) { this.holdMs = 0; this.lastBlockReason = reason; return { capture: false, reason, holdMs: 0 }; }
+
+  // Why the picture itself cannot be judged, or null.
+  _unusable({ alignment, profile, dtMs, personCount, requiredCount }) {
+    if (!profile || !profile.realModel) return 'simulation_mode';
+    if (!alignment || !alignment.inferredFromRealModel) return 'not_real_inference';
+    if ((dtMs ?? 0) > this.opts.staleInferenceMs) return 'stale_inference';
+    if (personCount != null && requiredCount != null && personCount !== requiredCount) return personCount < requiredCount ? 'missing_person' : 'wrong_person_count';
+    return (alignment.blockingReasons && alignment.blockingReasons[0]) || null;
+  }
+
+  // Why a judged picture is not (yet) worth a photo, or null.
+  _notYet({ alignment, frameTs, contactsSatisfied }) {
+    if (this.capturedScore !== null) return 'already_captured';
+    if (alignment.overallScore / 100 < this.opts.scoreThreshold) return 'score_below_threshold';
+    if (alignment.confidence < this.opts.confidenceThreshold) return 'confidence_below_threshold';
+    if (frameTs - this.lastTrackSwitchAt < this.opts.recentTrackSwitchBlockMs) return 'recent_track_switch';
+    if (this.contactUnstableFrames >= this.opts.contactInstabilityBlockFrames) return 'contact_instability';
+    return contactsSatisfied === false ? 'unsatisfied_contact' : null;
+  }
+
   // dtMs: ms since previous frame. frameTs: timestamp of current frame.
-  evaluate({ alignment, profile, frameTs, dtMs, personCount, requiredCount, contactsSatisfied }) {
-    // Gate: real inference
-    if (!profile || !profile.realModel) { this.holdMs = 0; this.lastBlockReason = 'simulation_mode'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-    if (!alignment || !alignment.inferredFromRealModel) { this.holdMs = 0; this.lastBlockReason = 'not_real_inference'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-
-    // Gate: stale inference
-    if ((dtMs ?? 0) > this.opts.staleInferenceMs) { this.holdMs = 0; this.lastBlockReason = 'stale_inference'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-
-    // Gate: person count
-    if (personCount != null && requiredCount != null && personCount !== requiredCount) {
-      this.holdMs = 0; this.lastBlockReason = personCount < requiredCount ? 'missing_person' : 'wrong_person_count'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 };
-    }
-
-    // Gate: blocking reasons
-    if (alignment.blockingReasons && alignment.blockingReasons.length) {
-      this.holdMs = 0; this.lastBlockReason = alignment.blockingReasons[0]; return { capture: false, reason: this.lastBlockReason, holdMs: 0 };
-    }
-
-    // Gate: already photographed. Holding still must not take a photo every
-    // 1.2 s (also behind the review screen, where the loop keeps running).
-    if (this._stillInCapturedPose(alignment)) { this.holdMs = 0; this.lastBlockReason = 'already_captured'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-
-    // Gate: score & confidence thresholds
-    if (alignment.overallScore / 100 < this.opts.scoreThreshold) { this.holdMs = 0; this.lastBlockReason = 'score_below_threshold'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-    if (alignment.confidence < this.opts.confidenceThreshold) { this.holdMs = 0; this.lastBlockReason = 'confidence_below_threshold'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-
-    // Gate: recent track switch
-    if (frameTs - this.lastTrackSwitchAt < this.opts.recentTrackSwitchBlockMs) { this.holdMs = 0; this.lastBlockReason = 'recent_track_switch'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-
-    // Gate: contact instability
-    if (this.contactUnstableFrames >= this.opts.contactInstabilityBlockFrames) { this.holdMs = 0; this.lastBlockReason = 'contact_instability'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
-    if (contactsSatisfied === false) { this.holdMs = 0; this.lastBlockReason = 'unsatisfied_contact'; return { capture: false, reason: this.lastBlockReason, holdMs: 0 }; }
+  evaluate(input) {
+    const { alignment, frameTs, dtMs } = input, unusable = this._unusable(input), score = alignment ? alignment.overallScore / 100 : 0;
+    this._updateRearm(!unusable, score, dtMs);
+    const reason = unusable || this._notYet(input);
+    if (reason) return this._block(reason);
 
     // Hold accumulation
     this.holdMs += dtMs || 33;
@@ -84,7 +84,7 @@ export class AutoCaptureGate {
     if (this.holdMs >= this.opts.holdMs) {
       this.holdMs = 0;
       this.lastCaptureAt = frameTs;
-      this.captured = true;
+      this.capturedScore = score;
       return { capture: true, reason: null, holdMs: this.opts.holdMs };
     }
     return { capture: false, reason: 'sustaining', holdMs: this.holdMs, holdRequired: this.opts.holdMs };

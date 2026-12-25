@@ -19,11 +19,13 @@ import { PROFILES } from '../../js/solarize/runtime-profiles.js';
 // has a near twin in the even half, so the halves are not fully independent.
 const fnv = (s) => { let x = 2166136261; for (const c of s) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); } return x >>> 0; };
 export const inReportedHalf = (id) => fnv(id) % 2 === 1;
-export const GATES = { minPerfect: 0.98, minTop5: 0.8, minAuc: 0.98, minTruePositive: 0.65, maxFalsePositive: 0.05, maxSameCategory: 0.15, maxStandingStill: 0.25, maxHiddenLegs: 0, maxOneLimbWrong: 0.35 };
+// Every run draws the same people, so the numbers do not move by themselves and
+// the gates can sit close to them: a change that costs a few points must be seen.
+export const GATES = { minPerfect: 1, minTop5: 0.85, minAuc: 0.985, minTruePositive: 0.7, maxFalsePositive: 0.035, maxSameCategory: 0.12, maxStandingStill: 0.02, maxHiddenLegs: 0, maxOneLimbWrong: { shoulder: 0.12, elbow: 0.42, knee: 0.45, hip: 0.4 }, minOtherBody: 0.55 };
 // Error is a standard deviation per joint in degrees; noise is in picture heights.
 export const REALISTIC = { noise: 0.012, jointError: 8, yawSpread: 15, pitchSpread: 10, aspect: 9 / 16 };
 const LIMBS = CANONICAL_BONES.filter(([a, b]) => !/Eye|Ear/.test(a + b));
-const THRESHOLD = 82, one = { resolved: true, abstain: false, assignment: [{ roleId: 'A', trackId: 1 }] };
+const one = { resolved: true, abstain: false, assignment: [{ roleId: 'A', trackId: 1 }] };
 
 export function shippedScorer(library, ids) {
   const scenes = Object.fromEntries(ids.map((i) => [i, buildScene(i, library[i])])), scorer = new PoseScorer();
@@ -51,25 +53,31 @@ export function run({ queries = 60, seed = 777 } = {}) {
   const { library, rig } = loadRig(); globalThis.PoseSkeleton3D = rig;
   const ids = Object.keys(library).filter((i) => library[i].joints && library[i].category !== 'couple' && inReportedHalf(i));
   const score = shippedScorer(library, ids), rand = mulberry32(seed), pass = (xs) => wilsonCI(xs.map((x) => (x ? 1 : 0)));
-  const strip = ({ rows, ...r }) => r, base = { library, rig, ids, queries, seed, threshold: THRESHOLD };
-  const evaluate = (how) => strip(evaluateIdentifiability({ ...base, ...how, scoreFn: (lm, id) => score(lm, id, how.aspect).overallScore }));
+  const strip = ({ rows, ...r }) => r, base = { library, rig, ids, queries, seed, };
+  const evaluate = (how) => strip(evaluateIdentifiability({ ...base, ...how, scoreFn: (lm, id) => { const r = score(lm, id, how.aspect); return { score: r.overallScore, pass: r.eligible }; } }));
 
   const perfect = {};
   for (const [width, height] of [[720, 1280], [1280, 720], [640, 480]]) for (const mirror of [true, false]) {
-    const s = ids.filter((_, i) => i % 5 === 0).map((id) => throughEngine(rig, library[id], id, { width, height, mirror }).overallScore);
-    perfect[`${width}x${height} ${mirror ? 'front' : 'rear'}`] = { mean: mean(s), passes: pass(s.map((x) => x >= THRESHOLD)) };
+    const s = ids.filter((_, i) => i % 5 === 0).map((id) => throughEngine(rig, library[id], id, { width, height, mirror }));
+    perfect[`${width}x${height} ${mirror ? 'front' : 'rear'}`] = { mean: mean(s.map((x) => x.overallScore)), passes: pass(s.map((x) => x.eligible)) };
   }
   const realistic = evaluate(REALISTIC);
-  const own = (how) => pass(ids.filter((_, i) => i % 2 === 0).map((id) => score(imitation(rig, library[id], { rand, noise: REALISTIC.noise, aspect: REALISTIC.aspect, yaw: -20 + (rand() * 2 - 1) * 15, pitch: 5 + (rand() * 2 - 1) * 10, ...how }), id, REALISTIC.aspect).overallScore >= THRESHOLD));
+  const own = (how) => pass(ids.filter((_, i) => i % 2 === 0).map((id) => score(imitation(rig, library[id], { rand, noise: REALISTIC.noise, aspect: REALISTIC.aspect, yaw: -20 + (rand() * 2 - 1) * 15, pitch: 5 + (rand() * 2 - 1) * 10, ...how }), id, REALISTIC.aspect).eligible));
+  // Which kinds of pose are hardest to pass, for people and not for figures.
+  const byCategory = {}; for (const id of ids) (byCategory[library[id].category] ||= []).push(score(imitation(rig, library[id], { rand, noise: REALISTIC.noise, aspect: REALISTIC.aspect, jointError: 8, human: true, distance: 2.5 }), id, REALISTIC.aspect).eligible);
+  for (const k in byCategory) byCategory[k] = pass(byCategory[k]);
   const byError = Object.fromEntries([4, 8, 12, 16].map((e) => [e, own({ jointError: e })]));
   const otherBody = own({ jointError: 8, human: true, distance: 1.5 });
   const stand = imitation(rig, { joints: {} }, { aspect: REALISTIC.aspect });
   const standingStill = pass(ids.map((id) => score(stand, id, REALISTIC.aspect).eligible));
-  const wrong = [['leftShoulder', 50], ['rightElbow', 70], ['leftKnee', 60], ['rightHip', 45]];
   // Only errors that can be seen: turning a limb towards the camera changes
   // nothing in a flat picture, and no 2D score can notice it.
-  const oneLimbWrong = pass(ids.flatMap((id) => { const right = imitation(rig, library[id]); return wrong.flatMap(([j, d]) => { const joints = { ...library[id].joints }; joints[j] = (joints[j] || 0) + ((joints[j] || 0) > 0 ? -d : d); return visibleTurn(right, imitation(rig, { joints })) < 45 ? [] : [score(imitation(rig, { joints }, { aspect: REALISTIC.aspect }), id, REALISTIC.aspect).eligible]; }); }));
-  const hiddenLegs = pass(ids.map((id) => { const lm = imitation(rig, library[id], { aspect: REALISTIC.aspect }); for (const n of ['leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle']) lm[n] = { ...lm[n], visibility: 0.05, confidence: 0.05 }; return score(lm, id, REALISTIC.aspect).eligible; }));
+  const oneLimbWrong = Object.fromEntries([['shoulder', 'leftShoulder', 50], ['elbow', 'rightElbow', 70], ['knee', 'leftKnee', 60], ['hip', 'rightHip', 45]].map(([name, j, d]) => [name, pass(ids.flatMap((id) => {
+    const joints = { ...library[id].joints }; joints[j] = (joints[j] || 0) + ((joints[j] || 0) > 0 ? -d : d);
+    return visibleTurn(imitation(rig, library[id]), imitation(rig, { joints })) < 45 ? [] : [score(imitation(rig, { joints }, { aspect: REALISTIC.aspect }), id, REALISTIC.aspect).eligible];
+  }))]));
+  const without = (...hidden) => pass(ids.map((id) => { const lm = imitation(rig, library[id], { aspect: REALISTIC.aspect }); for (const n of hidden) lm[n] = { ...lm[n], visibility: 0.05, confidence: 0.05 }; return score(lm, id, REALISTIC.aspect).eligible; }));
+  const hidden = { feet: without('leftAnkle', 'rightAnkle'), legs: without('leftKnee', 'rightKnee', 'leftAnkle', 'rightAnkle'), arms: without('leftElbow', 'rightElbow', 'leftWrist', 'rightWrist'), oneLeg: without('leftKnee', 'leftAnkle'), bothKnees: without('leftKnee', 'rightKnee') };
   // Negative control: a scorer that ignores the person must look like chance.
   const control = strip(evaluateIdentifiability({ ...base, ...REALISTIC, queries: 40, scoreFn: (lm, id) => fnv(id + lm.nose.x) % 1000 }));
 
@@ -81,10 +89,11 @@ export function run({ queries = 60, seed = 777 } = {}) {
   fail(realistic.falsePositive.est > GATES.maxFalsePositive, 'too many wrong poses reach the threshold');
   fail(realistic.falsePositiveSameCategory.est > GATES.maxSameCategory, 'too many similar but wrong poses reach the threshold');
   fail(standingStill.est > GATES.maxStandingStill, 'just standing there passes too many poses');
-  fail(oneLimbWrong.est > GATES.maxOneLimbWrong, 'a pose with one limb clearly wrong passes too often');
-  fail(hiddenLegs.est > GATES.maxHiddenLegs, 'a photo can be taken while the legs are out of the picture');
+  fail(otherBody.est < GATES.minOtherBody, 'too few people with another build reach the threshold');
+  for (const [k, v] of Object.entries(oneLimbWrong)) fail(v.est > GATES.maxOneLimbWrong[k], `a pose with one ${k} clearly wrong passes too often`);
+  for (const k of ['feet', 'legs', 'arms']) fail(hidden[k].est > GATES.maxHiddenLegs, `a photo can be taken while the ${k} are out of sight`);
   fail(Math.abs(control.aucOwnVsOther.est - 0.5) > 0.15, 'negative control is not at chance: the evaluation itself is broken');
-  return { gates: GATES, perfect, realistic, byError, otherBody, standingStill, oneLimbWrong, hiddenLegs, control, failures };
+  return { gates: GATES, perfect, realistic, byError, byCategory, otherBody, standingStill, oneLimbWrong, hidden, control, failures };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) { const r = run(); console.log(JSON.stringify(r, null, 2)); process.exitCode = r.failures.length ? 1 : 0; }

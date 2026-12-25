@@ -65,6 +65,7 @@ export class ModelActivationManager {
     this._emit();
 
     const requestedId = modelConfig.modelId || 'deterministic-test';
+    this.requestedModelId = requestedId;
     const reg = MODEL_REGISTRY[requestedId];
     if (!reg) {
       this._fail('unknown_model: ' + requestedId);
@@ -100,6 +101,7 @@ export class ModelActivationManager {
       } catch (e) {
         this.fatalError = e && e.message || String(e);
       }
+      this._dropWorker(); // or detect() would keep asking a dead worker
     }
 
     // Direct MoveNet init with backend fallback.
@@ -180,7 +182,7 @@ export class ModelActivationManager {
   // Retry after a failure — disposes and re-activates.
   async retry(modelConfig) {
     this.dispose(false);
-    return this.activate(modelConfig || { modelId: this.modelId });
+    return this.activate(modelConfig || { modelId: this.requestedModelId }); // not modelId: after a fallback that is the stand-in
   }
 
   onStatus(cb) {
@@ -221,6 +223,11 @@ export class ModelActivationManager {
     this.model = null;
     this.state = terminate ? ACTIVATION_STATE.DISPOSED : ACTIVATION_STATE.IDLE;
     this._emit();
+  }
+
+  _dropWorker() {
+    if (this._worker) this._worker.dispose();
+    this._worker = null;
   }
 
   _onWorkerStatus(s) {
