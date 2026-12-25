@@ -62,7 +62,11 @@ The second round reviewed commit `7414fc5`, the version with those changes, with
 | PRL | G1 | V | 3 | APPROVE WITH CHANGES, three times | changes first |
 | QRE | G3b, G6 | A, D | 1 | APPROVE WITH CHANGES | changes first |
 
-All thirteen blocks could be read at the first attempt. The parser and `lint-compare.mjs` changed after this round, each change with a test that failed first; section 9 of the roles file lists them, and the review log has the closing check.
+All thirteen blocks could be read at the first attempt.
+
+**Architect review.** The session that plans the production work read `agent.md`, the trade-offs, the follow-ups and sections 3 to 6, and sent six findings. All six were applied: the pull request is the unit that opens gates, a role looks only at what the change alters, round entries link to a ledger instead of repeating it, the caution rule of G5a covers the poses that a change touches, new `js/pose-*.js` files and scripts that a workflow runs have trigger rows, and the install line covers both lockfiles. Sections 0 to 2 and 7 to 10 were not part of that review.
+
+The parser and `lint-compare.mjs` changed after the second round, each change with a test that failed first; section 9 of the roles file lists them, and the review log has the closing check.
 
 **R7 Future-proof.** What happens when things move: a renamed file makes its trigger path fail the test; Node older than 22 gives a clear error instead of an empty result; a second policy file fails the test; a new linter version that stops reporting complexity fails the ceiling test, because the function above the ceiling must be reported; another Ruff version refuses to run, because `pyproject.toml` names the one in `requirements-dev.txt`. Not covered: a reviewer model that changes silently (F1).
 

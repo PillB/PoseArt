@@ -161,6 +161,7 @@ const MUST_CALL = {
   'js/solarize/pose-scorer.js': ['DSV', 'ADV'],
   'js/poses-data.js': ['DOM', 'PRL', 'SEC'], // texts, and the photo storage at its end
   'js/auth.js': ['SEC', 'ADV', 'PRL'],
+  'js/pose-animations.js': ['DOM', 'DSV', 'UXA'], // draws a body, like every js/pose-*.js
   'scripts/inject-test-creds.js': ['SEC'], // handles login data
   'scripts/review/review-result.mjs': ['OWN', 'SEC', 'ADV', 'QRE'],
   '.github/workflows/deploy.yml': ['OWN', 'SEC', 'ADV', 'QRE'],
@@ -190,6 +191,7 @@ const MUST_SAY = [
   [/measured, real, validated or approved/, ['DSV', 'ADV']],
   [/made outside this repository/, ['OWN', 'SEC', 'ADV']],
   [/settings file/, ['OWN', 'SEC', 'ADV', 'QRE']],
+  [/script that a workflow runs/, ['OWN', 'SEC', 'ADV', 'QRE']],
   [/anything not matched above/, ['ARC']],
 ];
 const unsaid = (md) => MUST_SAY.flatMap(([what, ids]) => {

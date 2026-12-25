@@ -17,7 +17,7 @@ The owner is the person behind the GitHub account PillB. The owner has the final
 
 ### The loop for every task
 
-Each round writes a short entry in [`docs/ROUNDS.md`](docs/ROUNDS.md) and ships at least one test that would fail if the round's conclusion were wrong.
+Each round writes a short entry in [`docs/ROUNDS.md`](docs/ROUNDS.md) and ships at least one test that would fail if the round's conclusion were wrong. Where a ledger already tracks the work, the entry links to its item and does not repeat its status.
 
 | Round | What you do | The test that proves it |
 |---|---|---|
