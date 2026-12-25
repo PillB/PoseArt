@@ -19,7 +19,9 @@
       panel.id = PANEL_ID;
       panel.className = 'solarize-dossier-panel';
       panel.setAttribute('aria-label', 'Solarize pose validation dossier');
-      sheet.appendChild(panel);
+      // Inside the scroll area: as a direct child of the sheet it cannot shrink,
+      // so it squeezes the pose content and its own end is cut off.
+      (sheet.querySelector('.sheet-body') || sheet).appendChild(panel);
       injectStyles();
     }
     return panel;
@@ -31,7 +33,7 @@
     css.id = 'solarize-dossier-styles';
     css.textContent = `
       .solarize-dossier-panel {
-        margin: 14px 16px 8px;
+        margin: 14px 0 8px;
         padding: 12px 14px;
         border-radius: 12px;
         background: linear-gradient(180deg, rgba(15,28,28,0.06), rgba(15,28,28,0.02));

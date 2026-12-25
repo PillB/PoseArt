@@ -698,6 +698,7 @@ img { max-width: 100%; }
   z-index: 2;
 }
 .sheet-body { overflow-y: auto; min-height: 0; padding: 8px 24px 20px; }
+.sheet-body:focus-visible { outline-offset: -3px; } /* the sheet clips an outer ring */
 .sheet-figure { display: flex; justify-content: center; margin: 4px 0 8px; }
 #detail-title { font: var(--type-display); color: var(--text-primary); text-align: center; margin-bottom: 10px; }
 #detail-tags { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 16px; }
@@ -1766,7 +1767,7 @@ img { max-width: 100%; }
         </button>
       </div>
     </div>
-    <div class="sheet-body">
+    <div class="sheet-body" tabindex="0" role="region" aria-labelledby="detail-title">
       <!-- Row: figure SVG + 3D skeleton side by side -->
       <div style="display:flex; gap:10px; align-items:flex-start; padding: 0 4px;">
         <div style="flex:0 0 auto;">
