@@ -43,8 +43,9 @@ export class Coach {
       if (c.excluded) return false;
       if (c.delta < this.opts.minDeltaForHint) return false;
       if (!observedByRole) return true; // no landmarks to check — trust the scorer
-      const lm = observedByRole[c.roleId || 'A'];
-      if (!lm) return true;
+      const person = observedByRole[c.roleId || 'A'];
+      if (!person) return true;
+      const lm = person.landmarks || person; // the engine passes whole tracks
       const kpDef = jointKeypoints(c.joint);
       return kpDef.every((k) => (lm[k]?.visibility || lm[k]?.confidence || 0) >= this.opts.minVisibility);
     });
@@ -76,19 +77,22 @@ export class Coach {
       }
     }
 
-    // Add relational hints when present.
-    if (alignment.blockingReasons) {
-      for (const r of alignment.blockingReasons) {
-        if (r === 'missing_partner') emitted.push({ kind: 'relational', hint: 'Your partner is not fully in frame; step together.' });
-        else if (r === 'too_many_people') emitted.push({ kind: 'relational', hint: 'An extra person was detected; scoring is paused.' });
-        else if (r === 'contact_unsatisfied' || r.startsWith('contact_unsatisfied')) emitted.push({ kind: 'relational', hint: 'Move closer until the required contact meets.' });
-      }
+    for (const r of alignment.blockingReasons || []) {
+      const reason = REASON_HINTS.find(({ code }) => r.startsWith(code));
+      if (reason) emitted.push({ kind: reason.kind, hint: reason.hint });
     }
 
     this.lastEmitted = emitted;
     return emitted;
   }
 }
+
+const REASON_HINTS = [
+  { code: 'missing_partner', kind: 'relational', hint: 'Your partner is not fully in frame; step together.' },
+  { code: 'too_many_people', kind: 'relational', hint: 'An extra person was detected; scoring is paused.' },
+  { code: 'contact_unsatisfied', kind: 'relational', hint: 'Move closer until the required contact meets.' },
+  { code: 'body_not_fully_visible', kind: 'framing', hint: 'Step back until your whole body is in the picture.' },
+];
 
 function mirrorJoint(j) {
   return j.replace(/^left/, '__L__').replace(/^right/, 'left').replace(/^__L__/, 'right');

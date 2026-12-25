@@ -58,11 +58,15 @@ export class SolarizeEngine {
     // Real achievements/auto-capture only in real profiles.
   }
 
+  // The built-in stand-in produces keypoints without looking at the picture.
+  // Its people may be drawn, but they are never scored or called real.
+  _standInResult(detection, frameTs) {
+    return { ...this._simulationResult(frameTs), detectedPersons: adaptDetectionFrame(detection, { mirror: this.mirror, rotation: this.rotation, timestamp: frameTs }) };
+  }
+
   // Process one detection (already-adapted path) — used by tests + worker.
   processDetection(detection, frameTs) {
-    if (!this.profile.realModel || !this.model || !this.model.ready) {
-      return this._simulationResult(frameTs);
-    }
+    if (!this._canScore()) return this._simulationResult(frameTs);
     const observed = adaptDetectionFrame(detection, { mirror: this.mirror, rotation: this.rotation, timestamp: frameTs });
     const confirmed = this.tracker.update(observed, frameTs);
     const tracks = confirmed.map((t) => ({ trackId: t.trackId, landmarks: t.landmarks, confidence: t.confidence, root: t.root, scale: t.scale, facingEstimate: null }));
@@ -75,7 +79,7 @@ export class SolarizeEngine {
     const observedArr = Object.values(observedByRole);
     const alignment = this.scorer.score({
       observed: observedArr, scene: this.scene, assignment, profile: this.profile,
-      runtime: { modelReady: this.model.ready, fatalError: this.model.fatalError }, frameTimestamp: frameTs, mirror: this.mirror,
+      runtime: { modelReady: this.model.ready, fatalError: this.model.fatalError }, frameTimestamp: frameTs, mirror: this.mirror, aspect: aspectOf(detection, this.rotation),
     });
     // Contact + prop satisfaction for the capture gate
     let contactsSatisfied = true;
@@ -126,9 +130,32 @@ export class SolarizeEngine {
 
   // Run inference on a raw frame (video/canvas/deterministic descriptor) using the model.
   async processFrame(frame) {
-    if (!this.profile.realModel || !this.model || !this.model.ready) return this._simulationResult(frame?.timestamp || 0);
-    const ts = frame?.timestamp || performance.now();
+    const input = frame || {};
+    const standIn = this._followModel();
+    if (!standIn && !this._canScore()) return this._simulationResult(input.timestamp || 0);
+    const ts = input.timestamp || performance.now();
     const detection = await this.model.detect(frame);
-    return this.processDetection(detection, ts);
+    if (standIn) return this._standInResult(detection, ts);
+    return this.processDetection({ ...detection, frameWidth: input.width, frameHeight: input.height }, ts);
   }
+
+  _canScore() { return !!(this.profile.realModel && this.model && this.model.ready); }
+
+  // The profile says whether results are real, so it follows the model: down to
+  // SIMULATION for the stand-in, back again once a retry has loaded a real one.
+  _followModel() {
+    const standIn = !!(this.model && this.model.isStandIn);
+    if (standIn && this.profile.realModel) { this._wantedProfile = this.profile; this.profile = PROFILES.SIMULATION; }
+    if (!standIn && this._wantedProfile) { this.profile = this._wantedProfile; this._wantedProfile = null; }
+    return standIn;
+  }
+}
+
+// Width / height of the upright picture. The frame knows its own size; some
+// runtimes report 1x1.
+function aspectOf(d, rotation) {
+  const { frameWidth, frameHeight, width, height } = d || {};
+  const ratio = (frameWidth || width) / (frameHeight || height);
+  if (!(ratio > 0) || ratio === Infinity) return 1;
+  return Math.abs(rotation % 180) === 90 ? 1 / ratio : ratio;
 }

@@ -15,7 +15,7 @@ import {
 } from './canonical-schema.js';
 import { contactSatisfied } from './role-assignment.js';
 import { rigTargetLandmarks } from './target-rig.js';
-import { bestMatch } from './pose-match.js';
+import { bestMatch, inPictureUnits } from './pose-match.js';
 
 const DEFAULTS = {
   minPersonConfidence: 0.35,
@@ -29,9 +29,21 @@ const DEFAULTS = {
   overlayYaw: { front: -20, rear: 20 }, // must equal camera.js _drawGhostOverlay
   overlayPitch: 5,
   viewOffsets: [-20, 0, 20],            // turns of the target figure to try
+  pitchOffsets: [-15, 0, 15],           // phones are rarely at the height the overlay assumes
+  minFigureCoverage: 0.8,               // share of the figure's limbs that must be visible to capture
   minCorrectionDelta: 18,               // degrees
   minBoneVisibleFraction: 0.5,          // below this a limb points at the camera
 };
+
+// Only components that apply to this scene count. A solo pose used to be handed
+// 30 free points for the couple and prop checks it does not have.
+function composeScore({ targetPeople, props }, { person, relational, props: propScore }) {
+  const parts = [[0.6, person]];
+  if (targetPeople.length > 1) parts.push([0.2, relational]);
+  if (props?.length) parts.push([0.1, propScore]);
+  const weight = parts.reduce((w, [k]) => w + k, 0);
+  return clamp01(parts.reduce((t, [k, v]) => t + k * v, 0) / weight);
+}
 
 export class PoseScorer {
   constructor(opts = {}) {
@@ -45,7 +57,8 @@ export class PoseScorer {
   // observed: [{trackId, landmarks, confidence, root, scale, ...}] (already role-assigned via assignment)
   // scene: PoseScene. assignment: role assignment result. profile: runtime profile.
   // mirror: true for the front camera (the overlay is drawn at a different angle).
-  score({ observed, scene, assignment, profile, runtime, frameTimestamp, mirror = true }) {
+  // aspect: picture width / height; landmarks arrive divided by each separately.
+  score({ observed, scene, assignment, profile, runtime, frameTimestamp, mirror = true, aspect = 1 }) {
     const excluded = [];
     const blocking = [];
     const corrections = [];
@@ -64,13 +77,9 @@ export class PoseScorer {
     if (detected < required) blocking.push('missing_person');
 
     // Visibility / framing per person
-    let visibilityOk = true;
-    let framingOk = true;
-    for (const p of observed || []) {
-      const v = meanVisibility(p.landmarks);
-      if (v < this.opts.minPersonConfidence) { visibilityOk = false; }
-      if (!inFrame(p.landmarks, this.opts.framingMargin)) framingOk = false;
-    }
+    const people = observed || [];
+    const visibilityOk = people.every((p) => meanVisibility(p.landmarks) >= this.opts.minPersonConfidence);
+    const framingOk = people.every((p) => inFrame(p.landmarks, this.opts.framingMargin));
     if (!visibilityOk) blocking.push('low_visibility');
     if (!framingOk) blocking.push('framing');
 
@@ -86,7 +95,7 @@ export class PoseScorer {
       for (const target of scene.targetPeople) {
         const person = assignedPerson(observed, assignment, target.roleId);
         if (!person) { perPersonScores.push({ roleId: target.roleId, score: 0, reason: 'not_assigned' }); continue; }
-        const cmp = this._personSimilarity(person, target, mirror);
+        const cmp = this._personSimilarity(person, target, mirror, aspect);
         if (cmp.reason) blocking.push(cmp.reason);
         perPersonScores.push({ roleId: target.roleId, score: cmp.score, components: cmp.components });
         perPersonDetails.push({ roleId: target.roleId, ...cmp });
@@ -146,19 +155,8 @@ export class PoseScorer {
     }
 
     // ---- Compose overall (NO oscillation) ----
-    // Only components that apply to this scene count. A solo pose used to be
-    // handed 30 free points for the couple and prop checks it does not have.
-    let overall = 0;
-    if (inferredFromRealModel) {
-      const parts = [[0.6, personScoreAvg]];
-      if (required > 1) parts.push([0.2, relationalScore]);
-      if (scene && scene.props && scene.props.length) parts.push([0.1, propScore]);
-      const weight = parts.reduce((w, [k]) => w + k, 0);
-      overall = parts.reduce((t, [k, v]) => t + k * v, 0) / weight;
-    } else {
-      blocking.push('simulation_mode'); // simulation yields no real score
-    }
-    overall = clamp01(overall);
+    if (!inferredFromRealModel) blocking.push('simulation_mode'); // simulation yields no real score
+    const overall = inferredFromRealModel ? composeScore(scene, { person: personScoreAvg, relational: relationalScore, props: propScore }) : 0;
 
     const eligible = inferredFromRealModel && blocking.length === 0 &&
       overall >= this.opts.scoreThresholdAutoCapture &&
@@ -187,29 +185,35 @@ export class PoseScorer {
   }
 
   // ---- per-person similarity (Gate 3) ----
+  // The outline is drawn slightly turned; nobody copies the camera angle
+  // exactly, so nearby angles are tried as well.
   _targetViews(target, mirror) {
     const cached = this._targets.get(target);
     if (cached && cached.mirror === mirror) return cached.views;
     const base = mirror ? this.opts.overlayYaw.front : this.opts.overlayYaw.rear;
     const views = [];
-    for (const offset of this.opts.viewOffsets) {
-      const rig = rigTargetLandmarks(target.canonicalSkeleton, { yaw: base + offset, pitch: this.opts.overlayPitch, ...(this.opts.buildPose ? { buildPose: this.opts.buildPose } : {}) });
-      if (rig) views.push({ ...rig, view: { yaw: base + offset } });
+    for (const pitchOffset of this.opts.pitchOffsets) for (const offset of this.opts.viewOffsets) {
+      const view = { yaw: base + offset, pitch: this.opts.overlayPitch + pitchOffset };
+      const rig = rigTargetLandmarks(target.canonicalSkeleton, { ...view, ...(this.opts.buildPose ? { buildPose: this.opts.buildPose } : {}) });
+      if (rig) views.push({ ...rig, view });
     }
     if (views.length) this._targets.set(target, { mirror, views });
     return views;
   }
 
-  _personSimilarity(person, target, mirror) {
-    const lm = person.landmarks;
+  _personSimilarity(person, target, mirror, aspect) {
+    const lm = inPictureUnits(person.landmarks, aspect);
     const confidence = meanVisibility(lm);
     const views = this._targetViews(target, mirror);
     if (!views.length) return { score: 0, confidence, components: {}, excluded: [], corrections: [], reason: 'target_unavailable' };
     const best = bestMatch(lm, views, { minVisibility: this.opts.minLandmarkVisibility });
     const { excluded, corrections } = this._corrections(lm, (best && best.target) || views[0]);
     if (!best) return { score: 0, confidence, components: {}, excluded, corrections: [], reason: 'low_visibility' };
-    const { position, direction, compared } = best;
-    return { score: clamp01(best.similarity), confidence, components: { position, direction, compared }, excluded, corrections };
+    const { position, direction, worst, coverage, compared } = best;
+    // Hidden legs are not matching legs: show the score, but never capture on it.
+    const unseen = coverage < this.opts.minFigureCoverage || limbsHidden(lm, this.opts.minLandmarkVisibility);
+    const reason = unseen ? 'body_not_fully_visible' : undefined;
+    return { score: clamp01(best.similarity), confidence, components: { position, direction, worst, coverage, compared }, excluded, corrections, reason };
   }
 
   // Corrections compare the same quantity on both sides: the interior angle
@@ -267,6 +271,12 @@ function meanVisibility(lm) {
   let s = 0, n = 0;
   for (const name of CANONICAL_LANDMARKS) { s += (lm[name]?.visibility || lm[name]?.confidence || 0); n++; }
   return n ? s / n : 0;
+}
+// Both legs or both arms out of sight. Coverage alone misses this when the
+// figure's legs point at the camera and take up little of the picture.
+function limbsHidden(lm, minVisibility) {
+  const hidden = (n) => (lm[n]?.visibility || lm[n]?.confidence || 0) < minVisibility;
+  return [['Knee', 'Ankle'], ['Elbow', 'Wrist']].some((parts) => parts.every((p) => hidden('left' + p) && hidden('right' + p)));
 }
 function inFrame(lm, margin) {
   for (const name of ['leftAnkle', 'rightAnkle', 'nose']) {

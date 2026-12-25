@@ -10,9 +10,17 @@
 //   direction : cosine agreement of limb directions, weighted by the
 //               target limb's projected length, because the direction
 //               of a limb pointing at the camera is not observable
+//   worst limb: the least agreeing limb that is clearly visible in the
+//               target, so one wrong arm is not averaged away by the
+//               eleven limbs that are right
 //
-// Returns similarity in 0..1, or null when too little is visible to
-// judge. Not a probability: see soak/detector/README.md.
+// Both inputs must use the same unit on x and y. Detector output is
+// divided by picture width and height separately, so call
+// inPictureUnits first or every angle is wrong on a non-square camera.
+//
+// Returns similarity in 0..1 plus coverage, the share of the figure's
+// visible limb length that could be compared, or null when too little
+// is visible to judge. Not a probability: see soak/detector/README.md.
 // ============================================================
 
 import { CANONICAL_BONES, OKS_KAPPA } from './canonical-schema.js';
@@ -22,9 +30,17 @@ export const MATCH_DEFAULTS = Object.freeze({
   minVisibility: 0.3,
   minLandmarks: 8,        // of 13 comparable landmarks
   positionWeight: 0.5,
+  worstLimbWeight: 0.4,   // chosen on the tuning half, see soak/detector/tune.mjs
+  clearLimb: 0.5,         // of the target's mean limb length on screen
 });
 
 const vis = (p) => (p ? (p.visibility ?? p.confidence ?? 1) : 0);
+
+// Undo the separate division by width and height. aspect = width / height.
+export function inPictureUnits(landmarks, aspect = 1) {
+  if (!(aspect > 0) || aspect === 1) return landmarks;
+  return Object.fromEntries(Object.entries(landmarks || {}).map(([n, p]) => [n, p && { ...p, x: p.x * aspect }]));
+}
 
 function comparable(observed, target, minVisibility) {
   return Object.keys(target).filter((n) => observed[n] && vis(observed[n]) >= minVisibility);
@@ -69,19 +85,24 @@ function positionAgreement(names, observed, target, fit) {
   return sum / names.length;
 }
 
-function directionAgreement(names, observed, target) {
+const span = (pts, [a, b]) => ({ x: pts[b].x - pts[a].x, y: pts[b].y - pts[a].y });
+const size = (v) => Math.hypot(v.x, v.y);
+// Cosine of the angle between two limbs; pointing the opposite way earns nothing.
+const agreement = (t, o) => Math.max(0, (t.x * o.x + t.y * o.y) / (size(t) * size(o)));
+
+function directionAgreement(names, observed, target, clearLimb) {
   const ok = new Set(names);
-  let sum = 0, weight = 0;
-  for (const [a, b] of LIMBS) {
-    if (!ok.has(a) || !ok.has(b)) continue;
-    const t = { x: target[b].x - target[a].x, y: target[b].y - target[a].y };
-    const o = { x: observed[b].x - observed[a].x, y: observed[b].y - observed[a].y };
-    const lt = Math.hypot(t.x, t.y), lo = Math.hypot(o.x, o.y);
-    if (!lt || !lo) continue;
-    sum += lt * Math.max(0, (t.x * o.x + t.y * o.y) / (lt * lo));
-    weight += lt;
-  }
-  return weight ? sum / weight : 0;
+  const limbs = LIMBS.filter(([a, b]) => target[a] && target[b]).map((l) => ({ l, length: size(span(target, l)) }));
+  const drawn = limbs.reduce((s, x) => s + x.length, 0), clear = (clearLimb * drawn) / limbs.length;
+  const seen = limbs.filter(({ l, length }) => length && ok.has(l[0]) && ok.has(l[1]) && size(span(observed, l)))
+    .map(({ l, length }) => ({ length, agree: agreement(span(target, l), span(observed, l)) }));
+  if (!seen.length) return { direction: 0, worst: 0, coverage: 0 };
+  const weight = seen.reduce((s, x) => s + x.length, 0);
+  return {
+    direction: seen.reduce((s, x) => s + x.length * x.agree, 0) / weight,
+    worst: Math.min(1, ...seen.filter((x) => x.length >= clear).map((x) => x.agree)),
+    coverage: weight / drawn,
+  };
 }
 
 export function matchPose(observed, target, opts = {}) {
@@ -89,10 +110,11 @@ export function matchPose(observed, target, opts = {}) {
   const names = comparable(observed || {}, target || {}, o.minVisibility);
   if (names.length < o.minLandmarks) return null;
   const fit = fitPlacement(names, observed, target);
-  if (!(fit.scale > 0)) return { similarity: 0, position: 0, direction: 0, compared: names.length };
+  if (!(fit.scale > 0)) return { similarity: 0, position: 0, direction: 0, worst: 0, coverage: 0, compared: names.length };
   const position = positionAgreement(names, observed, target, fit);
-  const direction = directionAgreement(names, observed, target);
-  return { similarity: o.positionWeight * position + (1 - o.positionWeight) * direction, position, direction, compared: names.length };
+  const { direction, worst, coverage } = directionAgreement(names, observed, target, o.clearLimb);
+  const typical = o.positionWeight * position + (1 - o.positionWeight) * direction;
+  return { similarity: (1 - o.worstLimbWeight) * typical + o.worstLimbWeight * worst, position, direction, worst, coverage, compared: names.length };
 }
 
 // People rarely stand at exactly the overlay's angle. Compare against a few

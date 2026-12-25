@@ -41,7 +41,7 @@ export class ModelActivationManager {
     this.fatalError = null;
     this.lastLatencyMs = 0;
     this.fps = 0;
-    this._latencyWindow = [];
+    this._frameTimes = [];
     this._statusCbs = new Set();
     this._worker = null;
     this._useWorker = opts.useWorker !== false && typeof Worker !== 'undefined';
@@ -167,10 +167,12 @@ export class ModelActivationManager {
     }
     const latency = (typeof performance !== 'undefined' && performance.now) ? performance.now() - t0 : 0;
     this.lastLatencyMs = detection.latencyMs || latency;
-    this._latencyWindow.push(this.lastLatencyMs);
-    if (this._latencyWindow.length > 30) this._latencyWindow.shift();
-    const avg = this._latencyWindow.reduce((a, b) => a + b, 0) / this._latencyWindow.length;
-    this.fps = avg ? 1000 / avg : 0;
+    // Pictures handled per second, from when they arrive. 1000 / latency
+    // reported 100000 for a model that does no work.
+    this._frameTimes.push(t0);
+    if (this._frameTimes.length > 30) this._frameTimes.shift();
+    const span = t0 - this._frameTimes[0];
+    this.fps = span > 0 ? ((this._frameTimes.length - 1) * 1000) / span : 0;
     this._emit();
     return detection;
   }
@@ -190,6 +192,10 @@ export class ModelActivationManager {
   // Engine-compatibility: the engine's processFrame gate checks
   // `this.model.ready`. Expose ready/fatalError/modelId/backend/lastLatencyMs
   // as direct properties so the manager is a drop-in model replacement.
+  // True while the deterministic stand-in runs (no camera, or the real model
+  // failed to load). The engine then draws but never scores.
+  get isStandIn() { return this.modelId === 'deterministic-test'; }
+
   get ready() { return this.state === ACTIVATION_STATE.READY || this.state === ACTIVATION_STATE.FALLBACK; }
 
   status() {

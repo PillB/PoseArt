@@ -43,6 +43,26 @@ export function bootstrapCI(xs, rand, { reps = 1000, level = 0.95 } = {}) {
   return { est, lo: q((1 - level) / 2), hi: q(1 - (1 - level) / 2), n: xs.length };
 }
 
+// Interval for a proportion that stays honest at 0% and 100%, where the
+// bootstrap collapses to a single point.
+export function wilsonCI(xs, _rand, { z = 1.96 } = {}) {
+  const n = xs.length, p = mean(xs), d = 1 + (z * z) / n, c = p + (z * z) / (2 * n), h = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  return { est: p, lo: Math.max(0, (c - h) / d), hi: Math.min(1, (c + h) / d), n };
+}
+
+// Two-sided 97.5% point of Student's t for 1..30 degrees of freedom.
+const T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.16, 2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052, 2.048, 2.045, 2.042];
+// With a handful of people, resampling people gives intervals that are too
+// narrow (about 80% real coverage for 6 people). A t interval over one number
+// per person is the honest choice: the person is the unit of evidence.
+export function perClusterCI(items, clusterOf, statFn) {
+  const groups = new Map();
+  for (const it of items) { const k = clusterOf(it); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  const xs = [...groups.values()].map(statFn).filter(Number.isFinite), n = xs.length, m = mean(xs);
+  const sd = Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (n - 1)), t = n > 1 ? T975[Math.min(n - 2, 29)] : NaN;
+  return { est: m, lo: m - (t * sd) / Math.sqrt(n), hi: m + (t * sd) / Math.sqrt(n), n: items.length, clusters: n };
+}
+
 export function clusterBootstrapCI(items, clusterOf, statFn, rand, { reps = 1000, level = 0.95 } = {}) {
   const groups = new Map();
   for (const it of items) { const k = clusterOf(it); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
@@ -80,10 +100,12 @@ export function ece(pairs, bins = 10) {
 
 // Pool-adjacent-violators isotonic regression.
 export function fitIsotonic(pairs) {
-  const s = [...pairs].sort((a, b) => a.p - b.p);
+  // Equal inputs are one point: otherwise the answer depends on their order.
+  const points = new Map();
+  for (const { p, y } of pairs) { const q = points.get(p) || { x: p, sum: 0, n: 0 }; q.sum += y; q.n++; points.set(p, q); }
   const blocks = [];
-  for (const { p, y } of s) {
-    blocks.push({ x: p, sum: y, n: 1 });
+  for (const point of [...points.values()].sort((a, b) => a.x - b.x)) {
+    blocks.push({ ...point });
     while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n >= blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
       const b = blocks.pop(); const a = blocks[blocks.length - 1];
       a.sum += b.sum; a.n += b.n;

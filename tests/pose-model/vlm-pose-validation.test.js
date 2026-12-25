@@ -19,24 +19,26 @@ import { PROFILES } from '../../js/solarize/runtime-profiles.js';
 
 // VLM-estimated keypoints from a real fashion model photograph.
 // Source: glm-5v-turbo vision analysis of a standing three-quarter pose.
+// The description named sides as seen on screen. Detectors name them by the
+// person's own side, so they are exchanged here.
 const VLM_KEYPOINTS = {
   nose:          [0.492, 0.125],
-  leftShoulder:  [0.438, 0.218],
-  rightShoulder: [0.582, 0.215],
-  leftElbow:     [0.380, 0.380],  // estimated (hand on hip)
-  rightElbow:    [0.620, 0.380],
-  leftWrist:     [0.410, 0.480],  // hand on hip
-  rightWrist:    [0.650, 0.500],  // relaxed behind
-  leftHip:       [0.412, 0.442],
-  rightHip:      [0.528, 0.458],
-  leftKnee:      [0.440, 0.680],
-  rightKnee:     [0.560, 0.700],
-  leftAnkle:     [0.462, 0.895],
-  rightAnkle:    [0.578, 0.935],
-  leftEye:       [0.470, 0.110],
-  rightEye:      [0.514, 0.110],
-  leftEar:       [0.440, 0.140],
-  rightEar:      [0.540, 0.140],
+  rightShoulder:  [0.438, 0.218],
+  leftShoulder: [0.582, 0.215],
+  rightElbow:     [0.380, 0.380],  // estimated (hand on hip)
+  leftElbow:    [0.620, 0.380],
+  rightWrist:     [0.410, 0.480],  // hand on hip
+  leftWrist:    [0.650, 0.500],  // relaxed behind
+  rightHip:       [0.412, 0.442],
+  leftHip:      [0.528, 0.458],
+  rightKnee:      [0.440, 0.680],
+  leftKnee:     [0.560, 0.700],
+  rightAnkle:     [0.462, 0.895],
+  leftAnkle:    [0.578, 0.935],
+  rightEye:       [0.470, 0.110],
+  leftEye:      [0.514, 0.110],
+  rightEar:       [0.440, 0.140],
+  leftEar:      [0.540, 0.140],
 };
 
 // VLM-estimated joint angles
@@ -116,8 +118,12 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     engine.setScene(scene);
     const result = await processFrames(engine, vlmFrame());
     expect(result.observed).toHaveLength(1);
-    // A standing pose matching the target should produce a reasonable score.
-    expect(result.alignment.overallScore).toBeGreaterThan(10);
+    expect(result.alignment.overallScore).toBeGreaterThan(80);
+    // The same picture with left and right exchanged is a different pose.
+    const f = vlmFrame(), k = f.descriptor.persons[0].keypoints, order = [0, 2, 1, 4, 3, 6, 5, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15];
+    f.descriptor.persons[0].keypoints = order.map((i) => k[i]);
+    engine.setScene(scene);
+    expect((await processFrames(engine, f)).alignment.overallScore).toBeLessThan(60);
   });
 
   it('VLM keypoints are anatomically plausible (nose above shoulders, shoulders above hips)', async () => {
@@ -142,10 +148,10 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     // The pipeline should detect the asymmetry — left elbow bent (hand on hip)
     // vs right elbow nearly straight.
     const lm = result.detectedPersons[0].imageLandmarks;
-    // Left wrist is closer to hip (hand on hip); right wrist is further.
+    // The hand on the hip is on the left of the picture: the person's right hand.
     const leftWristHipDist = Math.hypot(lm.leftWrist.x - lm.leftHip.x, lm.leftWrist.y - lm.leftHip.y);
     const rightWristHipDist = Math.hypot(lm.rightWrist.x - lm.rightHip.x, lm.rightWrist.y - lm.rightHip.y);
-    expect(leftWristHipDist).toBeLessThan(rightWristHipDist);
+    expect(rightWristHipDist).toBeLessThan(leftWristHipDist);
   });
 
   it('VLM keypoints fall within the framing bounds (not out of frame)', async () => {
@@ -183,8 +189,7 @@ describe('Solarize — VLM-derived pose validation (differential debugging)', ()
     const score = result.alignment.overallScore;
     // Document the score for diagnosis.
     console.log(`[VLM differential] standing pose score: ${score.toFixed(1)}% (VLM described: ${VLM_DESCRIPTION.posture}, ${VLM_DESCRIPTION.arms}, ${VLM_DESCRIPTION.orientation})`);
-    // The score should be positive — if it's 0, the pipeline is broken.
-    expect(score).toBeGreaterThan(0);
+    expect(score).toBeGreaterThan(80);
   });
 
   it('an empty room scores zero (it used to score 30%)', async () => {
