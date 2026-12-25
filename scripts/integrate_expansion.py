@@ -3,7 +3,8 @@
 PoseArt v2 — Full Library Expansion Integration Script
 Merges new figures and new poses into the live app files.
 """
-import re, sys
+import re
+import sys
 
 # ── STEP 1: Merge new SVG figures into app.js ─────────────────────────────
 print("=== STEP 1: Merging 25 new SVG figures into app.js ===")
@@ -44,8 +45,7 @@ entries_raw = '\n'.join(entry_lines)
 
 # Remove the outer object braces if present
 entries_raw = entries_raw.strip()
-if entries_raw.startswith('{'):
-    entries_raw = entries_raw[1:]
+entries_raw = entries_raw.removeprefix('{')
 if entries_raw.endswith('};') or entries_raw.endswith('}'):
     entries_raw = entries_raw.rstrip().rstrip(';').rstrip('}')
 entries_raw = entries_raw.strip()

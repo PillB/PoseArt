@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Stitch GIF frames for 25 refined figures. 13 frames = 10 captured + 3 hold on last."""
+import json
+import os
+
 from PIL import Image
-import os, json
 
 FRAMES_DIR = '/home/user/workspace/pose_qa/gif_frames_refined'
 GIFS_DIR = '/home/user/workspace/pose_qa/animated_gifs'

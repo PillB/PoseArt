@@ -1,4 +1,7 @@
-import json, os, shutil, subprocess
+import json
+import os
+import shutil
+import subprocess
 
 src = '/home/user/workspace/poseart-app-v2'
 dst = '/tmp/poseart-test'

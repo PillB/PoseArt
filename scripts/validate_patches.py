@@ -1,4 +1,5 @@
-import json, os
+import json
+import os
 
 base = '/home/user/workspace/poseart-app-v2'
 data = json.load(open('/home/user/workspace/zuckerberg_review_p9.json'))

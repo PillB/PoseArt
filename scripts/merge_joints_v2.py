@@ -1,4 +1,5 @@
-import json, re
+import json
+import re
 
 with open('/home/user/workspace/pose_qa/poses_full_joints_v2.json') as f:
     full_joints_list = json.load(f)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build a 5×5 contact sheet of all 25 refined figure PNGs with labels."""
+import os
+
 from PIL import Image, ImageDraw, ImageFont
-import os, json
 
 PNG_DIR = '/home/user/workspace/pose_qa/refined_pngs'
 OUT_PATH = '/home/user/workspace/pose_qa/final_25_contact_sheet.png'

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import collections
 import csv
-import html
 import json
 from pathlib import Path
 

@@ -10,12 +10,10 @@ import csv
 import html
 import json
 import re
-import sys
 import time
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
-from urllib.parse import urlencode
 
 import aiohttp
 
@@ -26,7 +24,7 @@ API = 'https://commons.wikimedia.org/w/api.php'
 AGENT = 'PoseArtResearch/0.2 (pose-reference educational research; see GitHub PillB/PoseArt)'
 ALLOWED_MIME = {'image/jpeg', 'image/png', 'image/webp'}
 EXCLUDE_EXT = {'.pdf','.ogg','.svg','.tif','.tiff','.gif','.webm','.djvu'}
-LICENSE_PATTERN = re.compile(r'\b(?:CC[ -]?(?:BY(?:[ -]SA)?|0)|public domain|PD[- ]|CC[- ]zero)\b',re.I)
+LICENSE_PATTERN = re.compile(r'\b(?:CC[ -]?(?:BY(?:[ -]SA)?|0)|public domain|PD[- ]|CC[- ]zero)\b',re.IGNORECASE)
 STOP = {'a','an','the','of','on','in','to','with','and','for','from','one','two','both',
         'pose','posing','portrait','art','photo','photography','classic','fine','editorial',
         'woman','women','man','male','female','stand','standing','seated','sitting','boudoir',
@@ -59,7 +57,7 @@ def clean(s):
 def query_for(p):
     # Prefer meaningful posture terms. Numbers in imported archival titles often
     # describe a project batch, rather than an independently searchable pose.
-    name = re.sub(r'\b(?:P\d+|S\d+|B\d+)\b','',p['title'],flags=re.I)
+    name = re.sub(r'\b(?:P\d+|S\d+|B\d+)\b','',p['title'],flags=re.IGNORECASE)
     title_words = tokens(name)
     prefix = ' '.join(title_words[:4]) if title_words else p['title']
     return (prefix+' '+CATEGORY_HINT[p['category']]).strip()

@@ -24,7 +24,7 @@ Joint data improvement pass — v2.1 fixes:
 
 5. Clamp extreme shoulder values to anatomically valid range.
 """
-import json, re, math
+import json
 
 with open('/home/user/workspace/pose_qa/poses_full_joints.json') as f:
     data = json.load(f)
