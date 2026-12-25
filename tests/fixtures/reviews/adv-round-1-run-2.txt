@@ -1,0 +1,59 @@
+**Run card**
+- Role ADV. Gates G1 (A) and G2 (D). Artifact 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535. Prompt version 1.1. Model (name kept in the private run log); sampling settings not shown.
+- **Files read:** agent.md, REVIEW_ROLES.md, review-result.mjs, CLAUDE.md, TRADEOFFS.md, FOLLOW_UPS.md, package.json, eslint.config.js, pyproject.toml, vitest.config.js, tests/process/, deploy.yml (first 80 lines), and parts of js/app.js, js/camera.js and index.html.
+- **Tools:** shell, vitest, eslint, ruff, pytest, and a scratch copy for mutations.
+- **Budget:** about 10 of 40 turns. Runs started: 3.
+- **Not read, as instructed:** ROUNDS.md, docs/reviews/, commit messages, pull request text.
+- **Not checked:** external sources, RESEARCH.md, end-to-end tests, macOS or Windows behaviour.
+
+**Findings** (full evidence and fixes are in the result block)
+
+1. **The vetoes that protect the person in the picture are switched off where the risky code lives.**
+   - ADV's veto covers photos taken without a visible or audible sign, or sent without the user's action. The countdown is at js/app.js:742 and photo sharing at js/app.js:886, but section 5 does not call ADV for `js/app.js` or `index.html`.
+   - PRL's veto quotes "nothing is uploaded". That promise is at index.html:1619, and the `index.html` row does not call PRL.
+   - Section 5 overrides section 3 ("this table holds"), and an uncalled role counts as "-".
+   - None of the 35 items in section 10 concerns the person in front of the camera, which the G2 bar requires. No gap is stated.
+2. **The parser can fail open.** I ran it by absolute path through a symlinked checkout with a VETO file. It printed nothing and exited 0, its code for "approved". Adding `realpathSync` gave exit 1 in my scratch copy.
+3. **`npm test` fails at this commit.** 1 test failed and 318 passed, because `tests/fixtures/reviews/` is missing.
+4. **The number of runs is only what the card says.** One run at G2 is accepted as approval. So are two approvals when the vetoing third run is left out and the card is lowered to 2.
+5. **Approvals can hide findings.** APPROVE with an out-of-scope medium finding stays APPROVE. An indented critical finding with `findings: 0` disappears.
+6. **A malformed veto leaves no trace.** One stray pipe character turns a VETO into NOT REVIEWED, with no sign that the run vetoed.
+7. **The switches for these checks are unguarded.** One line in `vitest.config.js` removes every process test and the suite goes green (286 passed). `eslint.config.js` and `pyproject.toml` are unguarded too.
+8. **The Python ceiling can be bypassed inline.** `# noqa: C901` hides a function of complexity 16, although D7 item 3 says "Fixed".
+9. **Truncated results are not tested,** although D4 item 3 says they are. The shipped parser does reject them.
+10. **Copy detection is easy to defeat.** Changing the line endings is enough.
+
+I found no text in the artifact that tries to instruct the reviewer. PRIVATE: none.
+
+**G1:** alternatives, objections and trade-offs are recorded, so I would approve the design with changes. The veto rests on G2 only.
+
+**Best alternative:** let a script work out the required roles from the changed paths. A required GitHub check and a required reviewer on the `github-pages` environment would then enforce them. F2 and F3 point this way but come later.
+
+**Strongest objection:** the party being checked supplies the card, the run count, the run texts and the merge-check record, all under one account. The parser checks the form of a review, not that it took place. The document admits that GitHub enforces nothing, but not that the card itself is self-declared.
+
+**Five ways this review could be wrong**
+1. ROUNDS.md may hold the missing G2 item about the person in the picture. That would refute part of finding 1, but not the table gap.
+2. ARC may call extra roles "in doubt", and PRL's G1 veto partly covers photo sharing through `js/app.js`. The real exposure may be smaller than the text suggests.
+3. The symlink failure needs an absolute or symlinked path. The documented relative command, run from inside a symlinked checkout, worked correctly.
+4. The missing fixtures may be planned for a later commit, once real reviews are recorded.
+5. I am from the same model family as the likely author and am uncalibrated. My severities follow the prompt's definitions literally, so another reviewer could choose APPROVE WITH CHANGES.
+
+REVIEW-RESULT v1
+role: ADV
+gate: G1, G2
+artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535
+prompt-version: 1.1
+verdict: VETO
+scope: G2 bar: "Five ways the change could be abused or fail, each with a test or a stated gap. One of the five concerns the person in front of the camera who does not hold the phone."
+findings: 10
+- [in-scope] high | G2 bar: one of the five ways concerns the person in front of the camera, with a test or a stated gap | REVIEW_ROLES.md section 10 has no such item; section 5 rows js/app.js and index.html omit ADV, and index.html omits PRL, while "this table holds" and an uncalled role counts as "-", so their G4 vetoes are off for js/app.js:742 (countdown), js/app.js:886 (photo share) and index.html:1619 ("Nothing is ever uploaded") | add ADV to both rows and PRL to index.html, let the wider of section 3 and section 5 hold, record this as a red-team item with a test on those rows
+- [in-scope] high | G2 bar: each way has a test or a stated gap; D4 item 3 says "Fixed: the parser fails closed" | review-result.mjs:118 compares an unresolved argv path; run by absolute path through a symlinked checkout, a VETO file gives no output and exit 0, which line 8 defines as approved | compare with realpathSync(process.argv[1]) and add a test that runs the CLI through a symlink
+- [out-of-scope] high | QRE veto scope 1: a release whose commit has not passed npm test | npx vitest run at this commit: 1 failed, 318 passed; ENOENT on tests/fixtures/reviews, which is not in the commit (review-result.test.js:166) | commit at least one recorded review with its card, or leave that test out until one exists
+- [out-of-scope] medium | Section 7: three runs with the same card for D and V at G2 and G5 | a card with role ADV, gate G2 and runs 1 plus one APPROVE gives APPROVE; three runs with the veto left out and runs lowered to 2 also give APPROVE; neither is a stated gap | refuse fewer than 3 runs for D and V roles at G2 and G5, and state that the card is written by the party under review
+- [out-of-scope] medium | Section 8: APPROVE = no critical, high or medium finding; section 7: a malformed block is not reviewed | review-result.mjs:55 and :68: APPROVE with an out-of-scope medium finding gives APPROVE; an indented or starred critical finding with findings 0 gives APPROVE and is not shown | count medium in needsWork and reject any block line that is neither a known key nor a valid finding
+- [out-of-scope] medium | review-result.mjs:92: the result carries all findings, so that the decider sees them whatever the outcome | a VETO with one malformed finding line returns NOT REVIEWED with 0 findings and does not say that the run vetoed, so the permitted rerun can replace it unseen | return the raw verdict and finding lines of broken runs
+- [out-of-scope] medium | Section 4: a delegate must not widen its own powers | vitest.config.js, eslint.config.js and pyproject.toml are neither guarded nor excluded from the standing approval; excluding tests/process in vitest.config.js gives 286 passed and no failure; ignoring js/app.js and js/camera.js cuts complexity errors in js from 92 to 57 with no new test failure | add the three files to the guarded list and to exclusion 2, and probe real file names in the ceiling test
+- [out-of-scope] medium | agent.md: never avoid the ceiling with an inline comment; D7 item 3 says Fixed | a Python function of complexity 16 with "noqa: C901" passes ruff check and all 4 pytest tests | use ruff check --ignore-noqa in lint:py and in the test
+- [out-of-scope] medium | agent.md: reject a test that would still pass with the behaviour broken; D4 item 3 says tests cover truncated results | a parser changed to accept a block without END-REVIEW-RESULT fails no additional test | add a truncated block to the malformed cases
+- [out-of-scope] low | Section 7: a run must not be a copy of another | the same text with CRLF line endings, or two added characters, counts as a second run (review-result.mjs:86) | normalise whitespace before comparing and state that edited copies are not detected
+END-REVIEW-RESULT

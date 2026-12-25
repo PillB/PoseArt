@@ -3,8 +3,9 @@
 Create a contact sheet PNG showing frame 5 (mid-animation) of all 36 poses
 in a 6×6 grid with labels, for quick visual QA.
 """
-from PIL import Image, ImageDraw, ImageFont
 import os
+
+from PIL import Image, ImageDraw, ImageFont
 
 FRAMES_DIR = '/home/user/workspace/pose_qa/gif_frames'
 OUT_PATH = '/home/user/workspace/pose_qa/gif_contact_sheet.png'

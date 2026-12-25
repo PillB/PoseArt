@@ -1,0 +1,15 @@
+# Lint settings only: PoseArt ships no Python. The 23 files in scripts/ are one-off build and data tools.
+
+[tool.ruff]
+required-version = "==0.16.9" # the version in requirements-dev.txt
+include = ["scripts/**/*.py", "tests/**/*.py", "audit_harness/**/*.py"]
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+
+[tool.ruff.lint.mccabe]
+# Same ceiling as COMPLEXITY_CEILING in eslint.config.js. It may go down, never up, without the owner's approval.
+max-complexity = 10
+
+[tool.pytest.ini_options]
+testpaths = ["tests/process"]

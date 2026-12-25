@@ -76,6 +76,7 @@ print("Saved ✓")
 
 # Verify
 import subprocess
+
 result = subprocess.run(['node', '--check', '/home/user/workspace/poseart-app-v2/js/poses-data.js'],
     capture_output=True, text=True)
 if result.returncode == 0:

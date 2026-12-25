@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fix remaining contraction-based broken strings: .'re, .'ll, .'ve, .'d, .'t"""
-import re, subprocess
+import re
+import subprocess
 
 with open('/home/user/workspace/poseart-app-v2/js/poses-data.js', encoding='utf-8') as f:
     content = f.read()

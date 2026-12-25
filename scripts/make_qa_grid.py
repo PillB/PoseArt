@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Make a 2×3 grid from the 6 final QA screenshots."""
-from PIL import Image, ImageDraw, ImageFont
 import os
+
+from PIL import Image, ImageDraw, ImageFont
 
 QA_DIR  = '/home/user/workspace/pose_qa/final_qa_screenshots'
 OUT     = '/home/user/workspace/pose_qa/final_qa_grid.png'

@@ -6,7 +6,9 @@ PoseArt — Full Merge Script
 3. Merges improved pose text from 3 QA batches into poses-data.js
 4. Validates syntax
 """
-import re, json, sys
+import json
+import re
+import sys
 
 print("=" * 60)
 print("STEP 1: Extract refined SVG content from batch files")
@@ -48,7 +50,7 @@ def extract_backtick_value(src, key):
     return None
 
 def extract_const_backtick(src, varname):
-    """Extract value of `const varname = \`...\`` """
+    r"""Extract value of `const varname = \`...\`` """
     pattern = rf'const {re.escape(varname)}\s*=\s*`'
     m = re.search(pattern, src)
     if not m:

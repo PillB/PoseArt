@@ -1,5 +1,6 @@
-from PIL import Image, ImageDraw, ImageFont
 import os
+
+from PIL import Image, ImageDraw, ImageFont
 
 GIFS_DIR = '/home/user/workspace/pose_qa/animated_gifs'
 OUT = '/home/user/workspace/pose_qa/refined_gifs_contact_sheet.png'

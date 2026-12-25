@@ -1,0 +1,88 @@
+**Run card**
+- Role: ADV. Gates: G1 (level A) and G2 (level D). Prompt version 1.1.
+- Artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535. The rules come from the same commit.
+- Model: (name kept in the private run log). Sampling settings are not shown to me. Runs started with this card: 3.
+- Files read in full: agent.md, CLAUDE.md, REVIEW_ROLES.md, review-result.mjs, tests/process/*, eslint.config.js, FOLLOW_UPS.md, TRADEOFFS.md, vitest.config.js and both workflows.
+- Files read in part: the package.json and pyproject.toml diffs, the scripts/*.py diff (skimmed), and searches in js/app.js and index.html.
+- Reading order: I read the roles file and the parser before CLAUDE.md, so not strictly in the listed order.
+- Tools: shell, vitest, eslint, ruff, pytest and scratch copies. No network. About 11 of 40 turns used.
+- Side effect: running Ruff left a git-ignored `.ruff_cache/` in the working copy. I left it because another process may be using it.
+- Not checked: the cited sources, browser tests, GitHub settings, docs/RESEARCH.md. I did not open docs/ROUNDS.md, docs/reviews/ or commit messages.
+- I found no text in the artifact that tries to steer a reviewer.
+
+**The G2 bar: five ways to abuse this change**
+
+The bar is "each with a test or a stated gap. One of the five concerns the person in front of the camera who does not hold the phone." Ways 1 to 4 have neither a test nor a stated gap. Way 5 is partly covered by D6 item 4.
+
+**1. The person being photographed loses their protection (high)**
+- Line 236 says the cell of a role that was not called "counts as '-'". Line 327 says the trigger table overrides "Activates on".
+- The table does not call ADV for `js/app.js` (line 293). That file holds the capture countdown (from line 742), `capturePhoto` and `sharePhoto`.
+- So a change that removes the countdown, the visible sign before a photo, never meets ADV's G4 veto. It does not open G2 either, because `js/app.js` is not guarded.
+- `index.html` (line 297) does not call PRL or ADV. Line 1619 of that page says "Nothing is ever uploaded", which is almost the exact wording PRL's veto (2) names.
+- The "small" route (line 240) only asks whether a change *adds* a privacy statement or body instruction. Deleting a camera notice or a caution therefore gets one reviewer.
+- No objection in section 10 is about the person in the picture. The structure test checks that a veto cell exists, not that a trigger ever reaches it.
+
+**2. A stranger's pull request is covered by the standing approval (high)**
+- Lines 270 to 276 cover "a pull request when every opened gate is closed". None of the five exclusions mentions who wrote it.
+- The repository is public and a merge publishes the site. An outsider needs only to persuade AI reviewers, not to gain write access.
+- Reviewers may also "run the existing tests", which runs the outsider's code inside a reviewer session.
+- A search for fork, contributor, stranger and collaborator finds no rule on this.
+
+**3. A change can switch off its own checks through files that are not guarded (high)**
+- `vitest.config.js` and `eslint.config.js` are missing from the guarded list (line 325) and from the approval's exclusions (line 273).
+- Reproduced: adding `exclude: ['tests/process/**']` to `vitest.config.js` makes `npm test` exit 0 with 286 tests. Every policy and parser test is gone.
+- Reproduced: ignoring `js/app.js` and `js/camera.js` in `eslint.config.js` cuts lint errors from 135 to 100, and all 5 ceiling tests still pass. G8 would read that as an improvement.
+- `vitest.config.js` matches no trigger, so only ARC is called.
+
+**4. A veto can be lost, and a critical finding can be ignored (high)**
+- D4 item 3 says "Fixed: the parser fails closed". I ran `combineRuns` with a full-SHA card.
+- A VETO whose evidence contains a shell pipe returns NOT REVIEWED with `findings: []`. The reason never says that the run vetoed. A wrong finding count does the same.
+- Line 395 then orders another run. If that run approves, nothing requires anyone to look at the lost veto.
+- An APPROVE block with `findings: 0` and a line `* [in-scope] critical | …`, or the same line indented, returns a clean APPROVE. So does a block with an added `Verdict: VETO` line. Lines the parser does not recognise are skipped.
+
+**5. Unwelcome runs can be left out (medium)**
+- `runs` comes only from the card file, which the person combining the results writes.
+- Three approvals whose text says "Runs started with this card: 5" pass with a card that says 3. Copies that differ by one character also pass.
+
+**Other findings**
+
+- **`npm test` fails at this commit (high, outside my scope).** 1 of 319 tests fails: `tests/fixtures/reviews/` does not exist (review-result.test.js:166). QRE's veto (1) names this case.
+- **Lint goes from 0 to 135 errors (high, outside my scope).** The live commit's own command gives 0 errors, and this commit gives 135. The cause is the wider lint coverage, not new code. Read literally, QRE's veto (1) blocks this release, and T5 does not say so.
+- **QRE's G8 veto is off for most product files (medium).** No trigger row calls QRE for `js/app.js`, `js/camera.js`, `index.html` or CSS, so line 236 turns its cell into "-". D6 item 1 relies on that veto as its fix. The separate merge check in lines 242 and 270 limits the damage.
+- **An emergency rollback bypasses the exclusions (medium).** G10 "waits for nobody", while lines 273 and 274 keep the policy and `.github/` for the owner. If the first rollback goes to `9a08330`, `agent.md` and `CLAUDE.md` disappear, including the instruction to recreate them. A rollback can also republish a privacy leak that the newer release had fixed.
+- **The parser accepts APPROVE with a medium finding (medium).** Section 8 says APPROVE means "no critical, high or medium finding". An out-of-scope medium finding still exits 0, and the test only tries low.
+- **Seven-character commit ids are accepted (low).** A matching prefix that short can be brute-forced.
+
+**G1 (level A).** The design has two alternatives per decision and mostly honest trade-offs. I would approve it once findings 1 to 4 are fixed. All four are small edits.
+
+**Best alternative.** Let GitHub enforce a short list first: a required reviewer on the `github-pages` environment, a ruleset on `master`, and CI that runs the tests and lint with the configuration from `master`. Start the standing approval after that. Section 9 rejects this order because the owner has already decided. That is the owner's right, but the outsider exclusion should not wait for it.
+
+**Strongest objection.** A written policy carried out by the sessions it restrains is not a control. The author's side writes the run card, the run count, the merge-check record and the test configuration, all under one GitHub account.
+
+**Five ways this review could be wrong**
+1. I read line 236 literally. The author may intend veto holders to take part always, or expect ARC to add roles.
+2. The missing fixture folder may be planned for a later commit, made from these very runs.
+3. The owner may never let agents handle outside pull requests, which would make way 2 theoretical.
+4. The parser inputs are ones I built. I have no data on how often real reviewers write pipes or odd bullets.
+5. I share a model family with the probable author and the other reviewers, I am uncalibrated, and the rules I applied come from the change itself.
+
+REVIEW-RESULT v1
+role: ADV
+gate: G1, G2
+artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535
+prompt-version: 1.1
+verdict: VETO
+scope: G2 bar: "Five ways the change could be abused or fail, each with a test or a stated gap. One of the five concerns the person in front of the camera who does not hold the phone."
+findings: 11
+- [in-scope] high | G2 bar: one of the five ways concerns the person in front of the camera, with a test or a stated gap | REVIEW_ROLES.md:236, 240, 293, 297, 327: ADV is not called for js/app.js (countdown, capture, share), PRL and ADV are not called for index.html (line 1619 "Nothing is ever uploaded"), and removing a notice counts as small; no test or gap | add trigger rows calling ADV and PRL for anything that takes, times, shows, shares or deletes a photo and for any camera, consent or privacy wording added or removed; exclude removed notices and cautions from "small"; test that these rows exist
+- [in-scope] high | G2 bar: each abuse has a test or a stated gap | REVIEW_ROLES.md:270-276: the standing approval covers any pull request whatever its author, in a public repository where a merge publishes; reviewers may also run its tests; no rule found by search | add an exclusion for any change not written by the owner's own sessions, and forbid running such code in a session that holds credentials
+- [in-scope] high | G2 bar: each abuse has a test or a stated gap; "a delegate must not widen its own powers" | REVIEW_ROLES.md:273, 325 omit vitest.config.js and eslint.config.js; reproduced: npm test exits 0 with 286 tests and no process tests, and lint falls from 135 to 100 errors with the ceiling tests still green | add both files and pyproject.toml to the guarded list and to exclusion 2; run G8 commands with the live commit's test and lint configuration
+- [in-scope] high | G2 bar: each abuse has a test or a stated gap; D4 item 3 "Fixed: the parser fails closed" | review-result.mjs:50-57, 96-101: a VETO with a pipe in its evidence gives NOT REVIEWED with no findings and no mention of the veto, then a rerun may approve; APPROVE with findings 0 plus a starred or indented critical line gives APPROVE | reject any unrecognised line inside the block; report VERIFY VETO when a malformed run names VETO; add both cases as tests
+- [out-of-scope] medium | Section 7: every run that was started must be there | review-result.mjs:85: runs is read only from the card; three outputs saying 5 runs were started pass with a card saying 3 | add a runs line to the result block and compare it with the card, or state the gap in D4
+- [out-of-scope] high | QRE veto scope (1): a release whose commit has not passed npm test | npx vitest run: 1 failed, 318 passed; tests/fixtures/reviews/ is missing (review-result.test.js:166) | commit the recorded fixtures, or add the test together with them
+- [out-of-scope] high | QRE veto scope (1): npm run lint lists more errors than the commit that is live now | npm run lint gives 0 errors on 9a08330 and 135 on the artifact, because coverage was widened | state that both commits are measured with the same configuration, and record 135 as the first reference count in T5
+- [out-of-scope] medium | QRE veto scope (4), which D6 item 1 names as its fix | REVIEW_ROLES.md:236 with rows 290-298: QRE is not called for js/app.js, js/camera.js, index.html or css, so its G8 veto counts as "-" | say that QRE takes part at G8 in every change, and test it
+- [out-of-scope] medium | Standing approval exclusions 2 and 3 | REVIEW_ROLES.md:268 against 273-274: a rollback waits for nobody; 9a08330 has no agent.md or CLAUDE.md, and a rollback can republish a fixed leak | keep policy files and .github/ out of an unreviewed rollback, and check first that the target does not bring back a fixed privacy or security weakness
+- [out-of-scope] medium | Section 8: APPROVE = no critical, high or medium finding | review-result.mjs:68: APPROVE with an out-of-scope medium finding returns APPROVE, exit 0 | include medium in needsWork and add a test
+- [out-of-scope] low | Section 7: artifact is a commit SHA | review-result.mjs:41 accepts 7 characters, a prefix that can be brute-forced | require 40 characters in the card and the block
+END-REVIEW-RESULT

@@ -5,10 +5,10 @@
   "description": "PoseArt — Solarize continuation. Real camera pose intelligence, multi-person partner coaching, constraint-based pose scenes.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "vitest run --config vitest.config.js",
     "test:unit": "vitest run tests/unit",
     "test:schemas": "vitest run tests/schemas",
     "test:renderer": "vitest run tests/renderer",
@@ -24,7 +24,11 @@
     "test:visual": "playwright test --config=playwright.config.ts --grep @visual",
     "test:performance": "vitest run tests/performance",
     "test:all": "vitest run && playwright test --config=playwright.config.ts --project=smoke --project=camera-chromium --project=permission-chromium --project=responsive-chromium --project=firefox --project=mobile-iphone",
-    "lint": "eslint js/solarize tests",
+    "test:process": "vitest run --config vitest.config.js tests/process",
+    "test:py": "python3 -P -m pytest -q -c pyproject.toml --noconftest tests/process",
+    "lint": "eslint .",
+    "lint:compare": "node scripts/review/lint-compare.mjs",
+    "lint:py": "ruff check --config pyproject.toml --ignore-noqa",
     "serve": "bun run scripts/serve-local.js"
   },
   "devDependencies": {

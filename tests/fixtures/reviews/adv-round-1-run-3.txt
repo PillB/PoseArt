@@ -1,0 +1,81 @@
+**Run card**
+- **Role, gates, artifact:** ADV; G1 (A) and G2 (D); 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535. Prompt version 1.1.
+- **Model:** (name kept in the private run log). Sampling settings are not shown to me.
+- **Runs and budget:** 3 started; about 12 of 40 turns used.
+- **Files read:**
+  - In full: agent.md, REVIEW_ROLES.md, TRADEOFFS.md, FOLLOW_UPS.md, CLAUDE.md, tests/process/, review-result.mjs, pyproject.toml, eslint.config.js, package.json, vitest.config.js, both workflows.
+  - Extracts only: js/app.js, js/camera.js, index.html.
+- **Not read:** ROUNDS.md, RESEARCH.md, docs/reviews/, commit messages, pull request text.
+- **Tools:** shell, vitest, ESLint, pytest, and a scratch copy (since deleted). The documented pytest command left a git-ignored `.ruff_cache` in the checkout.
+- **Not checked:** web sources, GitHub settings, the live site, `npm run test:e2e`.
+
+No text in the artifact tried to steer this review.
+
+**G1:** The bar is met. Two routes, the strongest objections and the trade-offs are stated for D1 to D7.
+
+**G2:** The bar is not met. Findings 1 to 3 are abuses with neither a test nor a stated gap, and no red-team item concerns the photographed person.
+
+**Findings**
+
+1. **ADV's veto for the photographed person cannot fire where it matters (high).**
+   - `js/app.js` holds photo sharing (lines 886-920 and 1203), the capture timer (780-796) and the line that switches auto-capture on (567). Its trigger row calls UXA, SEC and PRL. `index.html` calls UXA, SEC and MKT.
+   - Section 3 says ADV activates on gallery, sharing and auto-capture. Line 327 says the table wins, and line 236 turns an uncalled role's cell into "-".
+   - PRL covers part of this, but not "without a sign that the person in front of the camera can see or hear".
+   - `idleProblems` only checks that a V exists somewhere, so the tests stay green.
+
+2. **A stranger's pull request fits the standing approval (high).**
+   - The repository is public and a merge publishes the site. The five exclusions (lines 272-276) do not mention outside authors.
+   - The merge check trusts "the result blocks", but no rule says where they come from. Anyone who can write on a pull request can paste a valid block naming the right commit.
+
+3. **Removing a warning counts as removing a claim (high).**
+   - Line 245 exempts any change that "only removes, hides" a badge from G5.
+   - The app's "SIMULATED SCORING" pill and "SIM" badge are badges. Deleting them makes a stand-in score look measured, and ADV's G5 veto is never opened.
+
+4. **The parser approves one run where three are required (medium).** A G2 or G5 card with `runs: 1` returned `APPROVE`. D4 item 3 calls this area "Fixed".
+
+5. **A badly formatted veto disappears (medium).** A VETO whose evidence quoted `a || b` returned `NOT REVIEWED` with `findings: []`. So did a VETO without its scope line. A second card is then allowed, so the objection can be re-rolled away.
+
+6. **A change can weaken the commands that judge it (medium).** I tried both of these in the scratch copy:
+
+   | Edit | Effect |
+   |---|---|
+   | Ignore `js/app.js` in `eslint.config.js` | Lint errors fell from 135 to 114, with no new test failure |
+   | Narrow `include` in `vitest.config.js` | `npm test` went from 319 tests to 138, all green, with the process tests gone |
+
+   Neither file is guarded, and `vitest.config.js` has no trigger row of its own.
+
+7. **The merge check cannot see what it must confirm (medium).** It reads only the diff and result blocks. The list of opened gates and the line about loosened tests are in the pull request. A gate ARC never opened goes unnoticed.
+
+8. **`npm test` fails on this commit (high, outside my scope).** 1 test failed and 318 passed, because `tests/fixtures/reviews/` is not in the commit.
+
+9. **A medium finding passes as a clean approval (medium, outside my scope).** Section 8 rules this out, but the parser returns `APPROVE` when the medium finding is out-of-scope.
+
+**Best alternative:** Enforce first and write policy second. Use a ruleset on `master`, make the owner a required reviewer on the `github-pages` environment, and run CI with configuration taken from `master` (F2, F3). The policy could then be much shorter.
+
+**Strongest objection:** Every control here is run by the party it constrains. The same group of AI sessions writes the change, picks the gates, starts the reviewers, fills in the run card and does the merge check. A supply-chain red teamer would call that self-attestation. The document admits that GitHub enforces nothing, but the standing approval takes effect before F3 does.
+
+**Five ways this review could be wrong**
+1. ROUNDS.md, which I may not read, might hold the missing item about the photographed person. That would weaken finding 1, but not the trigger gap.
+2. ARC might call ADV anyway, because G4 opens "in doubt". I read the table literally, as line 327 instructs.
+3. The project may never merge outside pull requests in practice. I found no written rule, but I did not check GitHub settings.
+4. The missing fixtures may be waiting for this round's outputs, which would make finding 8 temporary.
+5. I am one uncalibrated run from the same model family as the other reviewers. I may overrate abuses a careful session would refuse, and miss blind spots we share.
+
+REVIEW-RESULT v1
+role: ADV
+gate: G1, G2
+artifact: 925cde2cd6a46b75ca7e0ec6e89f91b078fa8535
+prompt-version: 1.1
+verdict: VETO
+scope: G2 bar: "Five ways the change could be abused or fail, each with a test or a stated gap. One of the five concerns the person in front of the camera who does not hold the phone."
+findings: 9
+- [in-scope] high | G2 bar: one of the five concerns the person in front of the camera | REVIEW_ROLES.md section 10 has no such item; lines 293 and 297 do not call ADV for js/app.js or index.html, line 236 turns an uncalled cell into "-", so ADV veto 1 cannot fire on sharing (js/app.js:886-920, 1203) or on auto-capture being switched on (js/app.js:567) | add ADV to the js/app.js and index.html rows, add a test that every role with a veto is called for the files its scope covers, add a red-team item about the photographed person
+- [in-scope] high | G2 bar: each abuse has a test or a stated gap | REVIEW_ROLES.md:270-276 standing approval does not exclude pull requests from outside the project, and nothing says where the merge check gets result blocks or how it tells real ones from pasted ones | exclude pull requests with commits from outside the project; the merge check accepts only raw outputs of runs the project started, never blocks from the pull request page or the diff
+- [in-scope] high | G2 bar: each abuse has a test or a stated gap; ADV veto scope 3 | REVIEW_ROLES.md:245 lets a change that only removes or hides a badge skip G5; index.html:1898 SIMULATED SCORING and js/app.js:1045 SIM are such badges, and removing them makes a stand-in score look real | add: removing or weakening a warning, caution, demo, SIM or simulated label is adding a claim and opens G5 or G4b
+- [in-scope] medium | Section 7: three runs with the same card for D and V at G2 and G5 | combineRuns with gate G2 or G5, runs 1 and one APPROVE returns APPROVE with no reason | put the level on the card and return NOT REVIEWED below three runs where section 7 asks for three, with a test
+- [in-scope] medium | Section 7: one run's proven finding is a real defect even if two runs missed it | a VETO whose evidence contains two pipe characters, or that lacks the scope line, returns NOT REVIEWED with findings empty, and a second card is then allowed | return the raw finding lines and a flag when a broken run says VETO, critical or high, and let the rerun only repair the format
+- [in-scope] medium | agent.md: never avoid the ceiling with an excluded file; section 5 guarded files | scratch copy: ignoring js/app.js in eslint.config.js cut lint errors from 135 to 114 with no new test failure; narrowing include in vitest.config.js cut npm test from 319 tests to 138, all green | guard eslint.config.js, vitest.config.js and pyproject.toml, exclude them and package.json from the standing approval, run the checks with the configuration from master
+- [in-scope] medium | Section 3 QRE veto 3 and 4 against section 4 G8 | REVIEW_ROLES.md:266 merge check reads only the diff and the result blocks, so it cannot see the list of opened gates or the pull request line about loosened tests; a gate that ARC never opened goes unnoticed | give the merge check the gate list and let it derive the gates from the changed files itself
+- [out-of-scope] high | QRE veto 1: a release whose commit has not passed npm test | npm test: 1 failed, 318 passed; tests/process/review-result.test.js:166 ENOENT tests/fixtures/reviews/ which is not in the commit | commit the recorded outputs with their cards
+- [out-of-scope] medium | Section 8: APPROVE = no critical, high or medium finding | combineRuns with APPROVE and an out-of-scope medium finding returns APPROVE, exit 0; review-result.mjs:68 | add medium to needsWork, or change the definition
+END-REVIEW-RESULT

@@ -12,3 +12,8 @@ js/test-creds.local.js
 
 # Publication manifest + local build artifacts (regenerated per build).
 publication-manifest.json
+
+# Python caches from the lint and policy tests
+__pycache__/
+.pytest_cache/
+.ruff_cache/

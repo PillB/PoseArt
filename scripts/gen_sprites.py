@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Generator for PoseArt v2 Art Nouveau pose sprite library.
 Each sprite is a complete <svg viewBox="0 0 200 320"> element.
 Uses reusable helpers for consistent styling.
@@ -664,6 +663,7 @@ SPRITES['seated-expressive'] = wrap(
 
 # ---- write JS file ----
 import os
+
 os.makedirs('/home/user/workspace/poseart-app-v2/js', exist_ok=True)
 
 order = ['standing-neutral','scurve','hip-shift','arms-overhead','wind-pose',

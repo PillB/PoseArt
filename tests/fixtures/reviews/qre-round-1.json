@@ -1,0 +1,26 @@
+{
+  "card": {
+    "role": "QRE",
+    "gate": "G3b, G6",
+    "artifact": "925cde2cd6a46b75ca7e0ec6e89f91b078fa8535",
+    "prompt-version": "1.1",
+    "model": "(name kept in the private run log)",
+    "files": [
+      "tests/process/",
+      "scripts/review/review-result.mjs",
+      "eslint.config.js",
+      "pyproject.toml",
+      "package.json",
+      "the 21 changed files in scripts/*.py",
+      "docs/process/REVIEW_ROLES.md",
+      "agent.md",
+      "docs/process/FOLLOW_UPS.md",
+      "docs/TRADEOFFS.md"
+    ],
+    "runs": 1
+  },
+  "runs": [
+    "qre-round-1.txt"
+  ],
+  "outcome": "VERIFY VETO"
+}

@@ -3,8 +3,9 @@
 Stitch Playwright animation frames into animated GIFs.
 10 frames per pose, 100ms per frame, loop forever.
 """
+import os
+
 from PIL import Image
-import os, glob, sys
 
 FRAMES_DIR = '/home/user/workspace/pose_qa/gif_frames'
 OUT_DIR    = '/home/user/workspace/pose_qa/animated_gifs'

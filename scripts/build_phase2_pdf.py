@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Create the Phase 2 illustrated photographic adjudication dossier; no pose promotion."""
-import html, json, re, textwrap
+import html
+import json
+import re
+import textwrap
 from collections import Counter
 from pathlib import Path
+
 from PIL import Image
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
