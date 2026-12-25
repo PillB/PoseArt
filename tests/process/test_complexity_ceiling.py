@@ -38,8 +38,10 @@ def _lint_command() -> list[str]:
 
 def _c901(code: str) -> list[str]:
     # The project's own rule selection (no --select), so dropping C901 from pyproject.toml fails a test below.
-    out = _run(*_lint_command(), "--config", str(CONFIG), "--output-format", "concise", "--stdin-filename", "scripts/probe.py", "-", code=code)
-    return [line for line in out.stdout.splitlines() if "C901" in line]
+    out = _run(*_lint_command(), "--output-format", "concise", "--stdin-filename", "scripts/probe.py", "-", code=code)
+    found = [line for line in out.stdout.splitlines() if "C901" in line]
+    assert out.returncode == 1 or not found, "the lint command reports a function and still says that all is well"
+    return found
 
 
 def test_function_at_ceiling_passes():
@@ -60,8 +62,11 @@ def test_ceiling_is_at_most_10():
 
 
 def test_the_python_scripts_are_linted_and_under_the_ceiling():
-    files = _run("check", "--show-files").stdout.splitlines()
-    assert sum("/scripts/" in f for f in files) >= 20, "ruff does not see scripts/*.py"
+    tracked = subprocess.run(["git", "ls-files", "scripts/*.py", "tests/*.py", "audit_harness/*.py"], capture_output=True, text=True, cwd=ROOT, check=True).stdout.split()
+    args = [a for a in _lint_command() if a != "--ignore-noqa"]  # Ruff does not accept it next to --show-files
+    seen = _run(*args, "--show-files").stdout.splitlines()
+    assert len(tracked) >= 20, "the file list did not load"
+    assert [f for f in tracked if str(ROOT / f) not in seen] == [], "the lint command does not see these files"
     # Without pyproject.toml, so that an exclusion or a per-file ignore added there cannot hide a function.
     out = _run("check", "--isolated", "--ignore-noqa", "--no-respect-gitignore", "--select", "C901",
                "--config", "lint.mccabe.max-complexity=10", "--output-format", "concise", "scripts", "tests", "audit_harness")

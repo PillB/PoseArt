@@ -10,12 +10,14 @@ Pages were read through a fetch tool, some as a stored copy that was days to wee
 
 | Source | What it says that matters here |
 |---|---|
-| [GDPR, Regulation (EU) 2016/679](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R0679) | Recital 18: household exemption, which does not cover the provider. Recital 51: photos are biometric data only when processed to identify a person |
+| [GDPR, Regulation (EU) 2016/679](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R0679) | Recital 18: household exemption, which does not cover the provider. Recital 51: photos are biometric data only when processed to identify a person. Art. 9: a photo can still show health, religion or sex life |
+| [EDPB Guidelines 2/2023](https://edpb.europa.eu/system/files/2024-10/edpb_guidelines_202302_technical_scope_art_53_eprivacydirective_v2_en_0.pdf) | what counts as storing or reading data on a user's device under the ePrivacy Directive, Art. 5(3) |
 | [GDPR Art. 25](https://gdpr-info.eu/art-25-gdpr/) and [Art. 35](https://gdpr-info.eu/art-35-gdpr/) | privacy by design; impact assessment for high-risk processing |
 | [COPPA rule as amended](https://www.federalregister.gov/documents/2025/04/22/2025-05904/childrens-online-privacy-protection-rule) (2025) | compliance date for most changes: 22 April 2026 |
 | [Peru DS 016-2024-JUS](https://www.congreso.gob.pe/Docs/DGP/DIDP/files/ds_016-2024-jus.pdf) | regulation of Ley 29733; reaches some providers outside Peru |
 | [Peru DL 1044](https://www.wipo.int/wipolex/es/text/202203) | Art. 8.4: proof held before a claim runs; Art. 11.2 and 12.2: comparisons |
 | [EU Directive 2006/114/EC, Art. 4](https://legislation.gov.uk/eudr/2006/114/article/4/data.pdf) | conditions for comparative advertising |
+| [Unfair Commercial Practices Directive, page of the Commission](https://commission.europa.eu/law/law-topic/consumer-protection-law/unfair-commercial-practices-and-price-indication/unfair-commercial-practices-directive_en) | misleading claims towards consumers, with or without a comparison |
 | [EU AI Act, Annex III](https://artificialintelligenceact.eu/annex/3/) | list of high-risk uses; a pose score is not named |
 | [European Accessibility Act, Directive (EU) 2019/882](https://www.legislation.gov.uk/eudr/2019/882/body/adopted/data.pdf) | covers e-commerce services; micro-enterprises that provide services are exempt |
 | [US TAKE IT DOWN Act](https://www.congress.gov/119/plaws/publ12/PLAW-119publ12.htm) and [FTC guidance](https://www.ftc.gov/business-guidance/resources/complying-take-it-down-act) | removal within 48 hours for services that host user content, since 19 May 2026 |

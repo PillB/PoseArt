@@ -9,12 +9,19 @@ Raw outputs are kept with the test data when a test reads them. A review that fo
 | Date | Role | Gates | Commit | Prompt | Verdicts of the runs | Outcome | Findings | Raw output |
 |---|---|---|---|---|---|---|---|---|
 | 2026-12-25 | ADV | G1, G2 | `925cde2` | 1.1 | VETO, VETO, VETO | VERIFY VETO | 30 | [1](../../tests/fixtures/reviews/adv-round-1-run-1.txt), [2](../../tests/fixtures/reviews/adv-round-1-run-2.txt), [3](../../tests/fixtures/reviews/adv-round-1-run-3.txt) |
-| 2026-12-25 | SEC | G1, G3b, G8 | `925cde2` | 1.1 | VETO, VETO, APPROVE WITH CHANGES | VERIFY VETO | 29; one live weakness: supply chain | with the owner |
+| 2026-12-25 | SEC | G1, G3b, G8 | `925cde2` | 1.1 | VETO, VETO, APPROVE WITH CHANGES | VERIFY VETO | 29; live weaknesses: supply chain, and the controls on the way to the public site | with the owner |
 | 2026-12-25 | QRE | G3b, G6 | `925cde2` | 1.1 | VETO | VERIFY VETO | 10 | [1](../../tests/fixtures/reviews/qre-round-1.txt) |
 | 2026-12-25 | PRL | G1 | `925cde2` | 1.1 | APPROVE WITH CHANGES | APPROVE WITH CHANGES | 7; one live weakness: privacy wording | with the owner |
 | 2026-12-25 | ARC | G1 | `925cde2` | 1.1 | APPROVE WITH CHANGES | APPROVE WITH CHANGES | 12; one live weakness: privacy wording | with the owner |
+| 2026-12-25 | ADV | G1, G2 | `7414fc5` | 1.2 | VETO, VETO, VETO | VERIFY VETO | 23 | with the owner |
+| 2026-12-25 | SEC | G1, G3b, G8 | `7414fc5` | 1.2 | APPROVE WITH CHANGES, APPROVE WITH CHANGES, VETO | VERIFY VETO | 15; the same live weaknesses | with the owner |
+| 2026-12-25 | ARC | G1 | `7414fc5` | 1.2 | APPROVE WITH CHANGES, APPROVE WITH CHANGES, VETO | VERIFY VETO | 28 | with the owner |
+| 2026-12-25 | PRL | G1 | `7414fc5` | 1.2 | APPROVE WITH CHANGES, three times | APPROVE WITH CHANGES | 27; live weaknesses: privacy wording, consent | with the owner |
+| 2026-12-25 | QRE | G3b, G6 | `7414fc5` | 1.2 | APPROVE WITH CHANGES | APPROVE WITH CHANGES | 10 | with the owner |
 
-**Checking the vetoes.** Section 7 asks for a fresh session here. The session that wrote the change did it instead, by turning each finding behind a veto into a test that failed before the fix: the unreadable lines, the linked folder, the short commit number, the comment that hides a Python function, the unguarded files and the missing trigger rows. Every veto stood and no finding was refuted.
+**Checking the vetoes.** Section 7 asks for a fresh session here. In both rounds the session that wrote the change did it instead, by repeating the evidence behind each veto. Every veto stood and no finding was refuted. Where the evidence was about code, the fix has a test that failed before it: the unreadable lines, the linked folder, the short commit number, the comment that hides a Python function, the unguarded files and the missing trigger rows in the first round; the hidden file, the config that answers for the tool, the unknown settings file, the critical finding under an approval and the invented gate name in the second. The findings about wording and missing ledger rows have no test.
+
+**Checking the fixes.** After the first round a fresh session went through all 88 findings on commit `7414fc5`: 77 fixed, 5 stated as a gap or a trade-off, 6 partly fixed. The closing check of the second round is not done yet.
 
 ## Agreement between repeated runs
 
@@ -22,5 +29,9 @@ Raw outputs are kept with the test data when a test reads them. A review that fo
 |---|---|---|---|---|---|
 | 2026-12-25 | ADV | 3 | yes | | |
 | 2026-12-25 | SEC | 3 | no, 2 to 1 | whether a decider whose bar is not met must veto when the fix is small | prompt 1.2 says it must |
+| 2026-12-25 | ADV | 3 | yes | | |
+| 2026-12-25 | SEC | 3 | no, 2 to 1 | whether a way around a check breaks the bar of G3b, "the check can fail" | the bar now says that it does, unless the way is a listed gap |
+| 2026-12-25 | ARC | 3 | no, 2 to 1 | whether a cost missing from the ledger breaks the bar of G1 or is a finding beside it | the bar now says that it does; T16 to T20 added |
+| 2026-12-25 | PRL | 3 | yes | | |
 
-One disagreement in two repeated reviews is above the limit of one in five, so the prompt was changed and not the number of runs. No role is calibrated yet (F1).
+Three disagreements in six repeated reviews are far above the limit of one in five. All three came from sessions that saw the same defect and judged differently whether it broke the bar. The strictest verdict counted each time, so none of them let anything through. The unclear sentences were rewritten, and the number of runs stayed the same. No role is calibrated yet (F1).

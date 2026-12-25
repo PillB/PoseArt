@@ -12,8 +12,6 @@
 // Cyclomatic complexity ceiling per function (McCabe 1976). It may go down, never up: raising it needs a
 // written reason and the owner's approval. Split the function instead. The policy is in agent.md.
 export const COMPLEXITY_CEILING = 10;
-export const COMPLEXITY_FILES = ['js/**/*.{js,cjs,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'audit_harness/**/*.{js,cjs,mjs}',
-  'tests/**/*.{js,cjs,mjs}', '*.config.js'];
 
 export default [
   {
@@ -28,7 +26,8 @@ export default [
     ],
   },
   {
-    files: COMPLEXITY_FILES,
+    // Everything except the ignored folders above, so that a new folder is covered from its first day.
+    files: ['**/*.{js,cjs,mjs}'],
     // An inline "eslint-disable" cannot hide a function from the ceiling.
     linterOptions: { noInlineConfig: true },
     rules: { complexity: ['error', { max: COMPLEXITY_CEILING, variant: 'classic' }] },

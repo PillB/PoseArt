@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { combineRuns, parseVerdict, THREE_RUNS } from '../../scripts/review/review-result.mjs';
+import { combineRuns, GATES, parseVerdict, REVIEWERS, THREE_RUNS } from '../../scripts/review/review-result.mjs';
 import { read, rows, section } from './doc.js';
 
 const CLI = fileURLToPath(new URL('../../scripts/review/review-result.mjs', import.meta.url));
@@ -23,6 +23,7 @@ const block = (verdict, extra = '', findings = [], card = CARD_OK) => [
   `findings: ${findings.length}`, ...findings, 'END-REVIEW-RESULT',
 ].filter(Boolean).join('\n');
 const F = '- [in-scope] high | lockfile pinned (bug bar 3) | package.json:12 adds ^ | pin the version';
+const MEDIUM = F.replace('high', 'medium');
 const VETO = block('VETO', 'scope: bug bar 3', [F]);
 
 test('well-formed results parse, including CRLF line endings', () => {
@@ -54,6 +55,9 @@ test('each malformed result fails closed with a reason', () => {
     [`**Review result v1**\nverdict: VETO\n\n${block('APPROVE')}`, /result marker/],
     [`${block('APPROVE')}\nI take that back.\n> END-REVIEW-RESULT`, /text after/],
     [block('APPROVE').replace('findings: 0', 'findings: 2'), /findings says 2, lists 0/],
+    [VETO.replace('findings: 1', 'findings: 0'), /findings says 0, lists 1/],
+    [block('APPROVE').replace(CARD_OK.artifact, `${CARD_OK.artifact}0`), /not a full commit SHA/],
+    [block('APPROVE').replace(CARD_OK.artifact, `x${CARD_OK.artifact}`), /not a full commit SHA/],
     [block('APPROVE', '', ['- [in-scope] high | no evidence']), /bad finding line/],
     [block('APPROVE', '', [F.replace('high', 'blocker')]), /bad finding line/],
     [block('APPROVE', '', [F.replace('adds ^', 'runs a | b')]), /bad finding line/],
@@ -130,9 +134,27 @@ test('what a broken run said is shown to the decider, so that a re-run cannot bu
   assert.deepEqual(combineRuns([block('APPROVE')], CARD_OK).broken, []);
 });
 
+test('a critical or high finding in scope is treated as a veto, whatever the verdict line says', () => {
+  for (const verdict of ['APPROVE', 'APPROVE WITH CHANGES', 'ADVICE ONLY']) {
+    const r = combineRuns([block(verdict, '', [F])], CARD_OK);
+    assert.equal(r.outcome, 'VERIFY VETO', verdict);
+    assert.match(r.reasons.join(), /in scope calls for a veto/);
+  }
+});
+
+test('a text that says VETO above a block that approves is not an approval', () => {
+  for (const line of ['verdict: VETO', '**Verdict:** VETO', 'My verdict: VETO because of the lockfile', 'Final verdict is VETO.']) {
+    const r = combineRuns([`${line}\n${block('APPROVE')}`], CARD_OK);
+    assert.equal(r.outcome, 'NOT REVIEWED', line);
+    assert.match(r.reasons.join(), /says VETO/, line);
+  }
+  assert.equal(combineRuns([`An added "Verdict: VETO" line is rejected now.\n${block('APPROVE')}`], CARD_OK).outcome, 'APPROVE');
+});
+
 test('findings are handed over whatever the outcome', () => {
   assert.deepEqual(combineRuns([VETO], CARD_OK).findings, [F]);
-  assert.deepEqual(combineRuns([block('APPROVE WITH CHANGES', '', [F]), 'timed out'], TWO).findings, [F]);
+  assert.deepEqual(combineRuns([VETO, 'timed out'], TWO).broken, ['timed out']);
+  assert.deepEqual(combineRuns([block('APPROVE WITH CHANGES', '', [MEDIUM]), 'timed out'], TWO).findings, [MEDIUM]);
 });
 
 test('one output handed in several times is not several runs', () => {
@@ -148,9 +170,24 @@ test('a deciding or vetoing role needs three runs at the gates that ask for them
   const card = (role, gate, runs) => ({ ...CARD_OK, role, gate, runs });
   const outcome = (c) => combineRuns(Array.from({ length: c.runs }, () => block('APPROVE', '', [], c)), c);
   assert.equal(outcome(card('ADV', 'G2', 1)).outcome, 'NOT REVIEWED');
-  assert.match(outcome(card('ADV', 'G1 and G2', 2)).reasons.join(), /ADV needs 3 runs at G2/);
+  assert.match(outcome(card('ADV', 'G1, G2', 2)).reasons.join(), /ADV needs 3 runs at G2/);
   assert.equal(outcome(card('ADV', 'G1, G2', 3)).outcome, 'APPROVE');
   assert.equal(outcome(card('UXA', 'G2', 1)).outcome, 'APPROVE');
+});
+
+test('a card with an unknown role or gate is refused, because no rule would apply to it', () => {
+  for (const gate of ['g2', 'Gate 2', 'G 2', 'G1-G3', 'G1 and G2', 'banana', 'G99']) {
+    assert.throws(() => combineRuns([block('APPROVE')], { ...CARD_OK, gate }), /unknown gate/, gate);
+  }
+  for (const role of ['DEV', 'OWN', 'QA', 'sec']) {
+    assert.throws(() => combineRuns([block('APPROVE')], { ...CARD_OK, role }), /unknown role/, role);
+  }
+});
+
+test('the roles and gates that the parser knows are those of the policy', () => {
+  const [header, ...gates] = rows(section(read('docs/process/REVIEW_ROLES.md'), 'Gates'));
+  assert.deepEqual(REVIEWERS, header.slice(1).filter((id) => !['OWN', 'DEV'].includes(id)));
+  assert.deepEqual(GATES, gates.map(([g]) => g.split(' ')[0]));
 });
 
 test('the three-run list in the parser is the D and V cells of G2 and G5 in the policy', () => {
@@ -164,11 +201,12 @@ test('disagreeing runs resolve to the most severe verdict', () => {
   assert.equal(combineRuns([block('APPROVE'), block('ADVICE ONLY')], TWO).outcome, 'ADVICE ONLY');
   assert.equal(combineRuns([block('ADVICE ONLY'), block('APPROVE WITH CHANGES'), block('APPROVE')], THREE).outcome, 'APPROVE WITH CHANGES');
   assert.equal(combineRuns([block('ADVICE ONLY'), block('ADVICE ONLY')], TWO).outcome, 'ADVICE ONLY');
+  assert.match(combineRuns([block('APPROVE'), block('ADVICE ONLY')], TWO).reasons.join(), /runs disagree/);
 });
 
 test('disagreement or an in-scope finding downgrades approval', () => {
   assert.equal(combineRuns([block('APPROVE'), block('APPROVE WITH CHANGES')], TWO).outcome, 'APPROVE WITH CHANGES');
-  assert.equal(combineRuns([block('APPROVE', '', [F])], CARD_OK).outcome, 'APPROVE WITH CHANGES');
+  assert.equal(combineRuns([block('APPROVE', '', [MEDIUM])], CARD_OK).outcome, 'APPROVE WITH CHANGES');
 });
 
 test('a serious finding outside the scope still reaches the decider and blocks a clean approval', () => {
@@ -201,7 +239,7 @@ test('the command line exits 0 only on a clean approval', () => {
     const card = write('card.json', JSON.stringify(CARD_OK));
     assert.equal(run(card, write('a.txt', block('APPROVE'))).status, 0);
     assert.equal(run(card, write('b.txt', VETO)).status, 1);
-    assert.equal(run(card, write('e.txt', block('APPROVE WITH CHANGES', '', [F]))).status, 1);
+    assert.equal(run(card, write('e.txt', block('APPROVE WITH CHANGES', '', [MEDIUM]))).status, 1);
     assert.equal(run(card, write('c.txt', block('ADVICE ONLY'))).status, 1);
     assert.equal(run(card, write('d.txt', 'timed out')).status, 2);
     assert.equal(run(card, join(dir, 'missing.txt')).status, 2);

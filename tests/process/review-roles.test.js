@@ -2,7 +2,9 @@
 // It checks the shape of the policy (who decides, who may veto, which paths), not whether it is wise.
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { matches, read, rows, section } from './doc.js';
+import { execFileSync } from 'node:child_process';
+import { isSetting } from '../../scripts/review/lint-compare.mjs';
+import { matches, read, ROOT, rows, section } from './doc.js';
 
 const DOC = read('docs/process/REVIEW_ROLES.md');
 const FIELDS = ['Mandate', 'Activates on', 'Input level', 'Veto scope', 'Escalation'];
@@ -155,10 +157,11 @@ const MUST_CALL = {
   'js/app.js': ['UXA', 'SEC', 'PRL', 'ADV'], // countdown, capture, share, delete
   'js/camera.js': ['PRL', 'ADV', 'DSV', 'DOM'], // camera, score, movement hints
   'js/solarize/camera-source.js': ['PRL', 'ADV'], // opens the camera
+  'js/solarize/auto-capture.js': ['PRL', 'ADV', 'UXA'], // takes a photo by itself
   'js/solarize/pose-scorer.js': ['DSV', 'ADV'],
   'js/poses-data.js': ['DOM', 'PRL', 'SEC'], // texts, and the photo storage at its end
   'js/auth.js': ['SEC', 'ADV', 'PRL'],
-  'scripts/inject-test-creds.js': ['SEC'], // runs while the site is published
+  'scripts/inject-test-creds.js': ['SEC'], // handles login data
   'scripts/review/review-result.mjs': ['OWN', 'SEC', 'ADV', 'QRE'],
   '.github/workflows/deploy.yml': ['OWN', 'SEC', 'ADV', 'QRE'],
   'docs/process/REVIEW_ROLES.md': ['OWN', 'ARC', 'SEC', 'ADV', 'QRE'],
@@ -168,7 +171,31 @@ const MUST_CALL = {
   'vitest.config.js': ['SEC', 'ADV', 'QRE'],
   'eslint.config.js': ['SEC', 'ADV', 'QRE'],
   'pyproject.toml': ['SEC', 'ADV', 'QRE'],
+  'bun.lock': ['SEC', 'ADV', 'QRE'],
+  'requirements-dev.txt': ['SEC', 'QRE'],
+  'CLAUDE.md': ['OWN', 'SEC', 'ADV'],
+  'tests/process/review-roles.test.js': ['OWN', 'SEC', 'ADV', 'QRE'],
 };
+
+// Rows without a path: what the change does, and who must be called for it.
+const MUST_SAY = [
+  [/stores, shares or deletes a photo/, ['PRL', 'ADV', 'UXA']],
+  [/consent, sign-in or payment wording/, ['PRL', 'ADV']],
+  [/people, collected for research/, ['PRL']],
+  [/network call, storage key/, ['PRL', 'SEC']],
+  [/new user-facing feature/, ['MKT']],
+  [/names, compares with or ranks against a rival/, ['MKT', 'PRL']],
+  [/tells a person to move or hold a position/, ['DOM', 'UXA']],
+  [/reaches the page as HTML/, ['SEC']],
+  [/measured, real, validated or approved/, ['DSV', 'ADV']],
+  [/made outside this repository/, ['OWN', 'SEC', 'ADV']],
+  [/settings file/, ['OWN', 'SEC', 'ADV', 'QRE']],
+  [/anything not matched above/, ['ARC']],
+];
+const unsaid = (md) => MUST_SAY.flatMap(([what, ids]) => {
+  const row = triggerRows(md).find(([t]) => what.test(t));
+  return ids.filter((id) => !row?.[1].includes(id)).map((id) => `no row for ${what} calls ${id}`);
+});
 
 const uncalled = (md) => Object.entries(MUST_CALL).flatMap(([file, ids]) => {
   const called = rolesFor(md, file);
@@ -182,14 +209,69 @@ test('fixture: a file that calls too few roles is caught', () => {
 
 test('REVIEW_ROLES.md: a veto is reachable from the files it protects', () => {
   assert.deepEqual(uncalled(DOC), []);
+  assert.deepEqual(unsaid(DOC), []);
+});
+
+test('REVIEW_ROLES.md: every file that the site serves has a trigger row of its own', () => {
+  const served = ['js/**/*.*', 'css/**/*.*', 'gifs/**/*.*', 'index.html'].flatMap(matches);
+  const covered = new Set(triggerPaths(DOC).flatMap(matches));
+  assert.ok(served.length > 40, 'the file list did not load');
+  assert.deepEqual(served.filter((path) => !covered.has(path)), []);
+});
+
+const LEVEL = { decide: 'D', veto: 'V', approve: 'A', supervise: 'S', consult: 'C' };
+const GATE_LIST = /(decide|veto|approve|supervise|consult) at ((?:G\d+[ab]?(?:, | and )?)+)/gi;
+
+// The levels that a role block claims, as "gate level", next to those in the matrix.
+function levelProblems(md) {
+  const roles = parseRoles(md);
+  const { cols, gates } = parseMatrix(md);
+  return cols.filter((id) => id !== AUTHOR).flatMap((id) => {
+    const said = [...roles[id]['Input level'].matchAll(GATE_LIST)]
+      .flatMap(([, verb, list]) => list.match(/G\d+[ab]?/g).map((g) => `${g} ${LEVEL[verb.toLowerCase()]}`));
+    const held = gates.filter(({ cells }) => cells[cols.indexOf(id)] !== '-')
+      .map(({ gate, cells }) => `${gate.split(' ')[0]} ${cells[cols.indexOf(id)]}`);
+    const vetoes = held.filter((x) => x.endsWith(' V')).map((x) => x.split(' ')[0]);
+    const scope = scopeOf(roles, id);
+    return [
+      ...held.filter((x) => !said.includes(x)).map((x) => `${id}: the matrix has ${x}, the role block does not`),
+      ...said.filter((x) => !held.includes(x)).map((x) => `${id}: the role block has ${x}, the matrix does not`),
+      ...vetoes.filter((g) => !new RegExp(`\\b${g}\\b`).test(scope)).map((g) => `${id}: vetoes at ${g}, but the scope does not say for what`),
+      ...(scope.match(/\bG\d+[ab]?\b/g) ?? []).filter((g) => !vetoes.includes(g)).map((g) => `${id}: the scope names ${g}, where the role has no veto`),
+    ];
+  });
+}
+
+test('fixture: a role block that disagrees with the matrix is caught', () => {
+  const good = GOOD.replace('- **Input level:** D', '- **Input level:** Decide at G1.').replace('- **Input level:** V', '- **Input level:** Veto at G1.')
+    .replace('any claim', 'at G1, any claim');
+  assert.deepEqual(levelProblems(good), []);
+  assert.match(levelProblems(good.replace(ROW, '| G1 x | D | C |')).join(), /BBB: the matrix has G1 C.*BBB: the role block has G1 V/);
+  assert.match(levelProblems(good.replace('at G1, any claim', 'any claim')).join(), /BBB: vetoes at G1, but the scope/);
+  assert.match(levelProblems(good.replace('at G1, any claim', 'at G1 and G7, any claim')).join(), /BBB: the scope names G7, where the role has no veto/);
+});
+
+test('REVIEW_ROLES.md: each role block names the levels that the matrix gives it', () => {
+  assert.deepEqual(levelProblems(DOC), []);
 });
 
 test('REVIEW_ROLES.md: files that can switch the checks off are guarded and need the owner', () => {
   const guarded = /\*\*Guarded files\*\*[^\n]+/.exec(DOC)?.[0] ?? '';
   const excluded = /^2\. this review process[^\n]+/m.exec(DOC)?.[0] ?? '';
-  for (const path of ['agent.md', 'CLAUDE.md', 'docs/process/', 'scripts/review/', 'tests/process/', 'package.json',
-    'vitest.config.js', 'eslint.config.js', 'pyproject.toml']) {
+  for (const path of ['agent.md', 'CLAUDE.md', 'docs/process/', 'scripts/review/', 'tests/process/', 'package.json', 'bun.lock',
+    'requirements-dev.txt', 'vitest.config.js', 'eslint.config.js', 'pyproject.toml']) {
     assert.ok(guarded.includes(`\`${path}\``), `${path} is not guarded`);
     assert.ok(excluded.includes(`\`${path}\``), `${path} is covered by the standing approval`);
   }
+  for (const list of [guarded, excluded]) assert.match(list, /settings file/);
+});
+
+// A second config file can take the place of the one the commands name, or change what npm itself runs.
+const KNOWN_SETTINGS = ['.gitignore', 'bun.lock', 'eslint.config.js', 'package.json', 'playwright.config.ts', 'pyproject.toml', 'requirements-dev.in',
+  'requirements-dev.txt', 'vitest.config.js', 'docs/backend/examples/.env.example', '.github/workflows/deploy.yml', '.github/workflows/pose-research-ci.yml'];
+
+test('there is no settings file that this list does not know', () => {
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).split('\n');
+  const found = files.filter((path) => path && !path.startsWith('.bak-') && isSetting(path));
+  assert.deepEqual(found.filter((path) => !KNOWN_SETTINGS.includes(path)), []);
 });

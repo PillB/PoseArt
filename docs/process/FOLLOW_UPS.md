@@ -11,7 +11,7 @@ Open work that this setup found and did not do. "Needs the owner" means a decisi
 | F5 | Fix the 32 remaining Ruff findings in `scripts/` (T6): 14 missing executable bits, 6 broad or bare `except`, 5 unclosed files, 4 subprocess calls that ignore failure, 2 unused variables, 1 repeated `startswith` | they can change what a script does, so they need a test first | no |
 | F6 | Choose a mutation-testing tool for JavaScript, such as Stryker, and a threshold | several tests only search the source for a string | no |
 | F7 | Add linters for HTML, inline handlers, SQL and TypeScript (T6) | no tool reads them | no |
-| F8 | Ask counsel about the lines marked "needs counsel", and decide on a privacy notice, terms and an age statement | an AI reviewer cannot close a legal question | yes |
+| F8 | Ask counsel about every row of the table in section 0, whatever its status, and decide on a privacy notice, terms and an age statement | an AI reviewer cannot close a legal question | yes |
 | F9 | Name a qualified human reviewer for pose safety | an AI reviewer never signs off a pose as safe | yes |
 | F10 | Run a first usability round with at least five real users, and two or three discovery interviews | there is no evidence from PoseArt's own users | yes |
 | F11 | Add `SECURITY.md`, private vulnerability reporting and dependency alerts | people who find a weakness need a private place to report it | repository settings |
@@ -20,11 +20,12 @@ Open work that this setup found and did not do. "Needs the owner" means a decisi
 | F14 | Decide what happens to poses whose text belongs to another pose (issues 28 and 31): allow a repair commit, hide them, or wait for photos | wrong movement text is live, and the photo check blocks the repair (T14) | yes |
 | F15 | Sort the 745 poses by risk with the five safety questions and the difficulty definitions of G5a | no pose record has a field for a caution, a support or who should avoid it | no |
 | F16 | Keep a private note with the steps for G10 when an account, a token or a session may be in someone else's hands | going back to an old commit is not enough in that case | yes |
-| F17 | Offer one "delete everything" control for photos, sessions and settings | the data has no expiry, and today each photo is deleted by hand | no |
-| F18 | Compare every privacy sentence in the app with what the code does, and correct the ones that no longer fit | PRL's veto at G4 covers new wording only; old wording needs one pass | no |
+| F17 | Offer one "delete everything" control for photos, sessions and settings | the data has no expiry, and today photos are deleted one by one or by selection, and the rest not at all | no |
+| F18 | **Early.** Compare every privacy sentence in the app with what the code does, correct the ones that no longer fit, and say at the login what it does not protect. Check at the same time that stored usage data follows the user's choice | PRL's veto at G4 covers new wording only, and some of the old wording is known to need a correction | no |
 | F19 | Serve the fonts from the site itself | each visit now asks Google's font server for a file, which sends it the visitor's IP address | no |
 | F20 | Review the publishing workflow and its third-party actions against SEC's bug bar item 4 | the bar applies to new changes; what already exists was not measured against it here | yes, because it touches the workflows |
 | F21 | Write one page that lists what is stored, where, how long, who receives it and how to delete it, with a test that compares it with the storage keys and hosts in the code | it would let PRL be called by what a change does, not only by which file it touches | no |
+| F22 | Remove or label every score that does not come from a measurement, first the fixed "92% aligned" on the review screen (section 0, item 5) | an invented score is false feedback about someone's body | no |
 
 ## Functions over the complexity ceiling
 

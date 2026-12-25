@@ -12,7 +12,7 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 |---|---|
 | Reviews signed by the author | `review-roles.test.js`: the developer column may not hold D, V or A |
 | A missing or unreadable review counted as a pass | `review-result.test.js`: empty, doubled, truncated, copied and off-card results are "not reviewed" |
-| Checks loosened until they were green | `complexity-ceiling.test.js`: the ceiling is at most 10, and an inline comment, an ignored file or a weaker rule is noticed; `lint-compare.test.js`: a looser limit in the new commit does not help |
+| Checks loosened until they were green | `complexity-ceiling.test.js`: the ceiling is at most 10, and an inline comment, an ignored file, a weaker rule or a weaker command is noticed; `lint-compare.test.js`: a looser limit or a hidden file in the new commit does not help |
 | Tests that only search the source for a string | the new tests run the parser and the linter; the mutation check below shows that the document tests fail when the document is broken |
 | Known findings never tracked | `docs/process/FOLLOW_UPS.md`; no test, because a test cannot know what was not written down |
 
@@ -36,9 +36,9 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 | UXA gets a veto at G0b without a scope | caught | `G0b Problem and value evidence: UXA vetoes with no scope` |
 | One red-team item removed from D3 | caught | `D3: 4 items, need 5` |
 
-The restored document was identical each time. The check was repeated with the same result after the changes from the trial.
+The restored document was identical each time. The check was repeated with the same result after each round of the trial.
 
-The parser was broken by hand in 27 ways (a rule removed, a limit changed, an exit code swapped), and the tests failed each time. The breaks were chosen by the author, so this is not a mutation score.
+The parser, the lint comparison and the lint settings were broken by hand in 76 ways (a rule removed, a limit changed, an exit code swapped, a file excluded). The tests failed for 75 of them; the last one now has a test too. The QRE session of the second round planted about 120 breaks of its own, and those that no test noticed are among the 76. The author chose the breaks, so this is not a mutation score.
 
 **Trial reviewer runs.** The process was tried on its own first version, commit `925cde2`, with reviewer prompt 1.1. Because `master` has no policy yet, the reviewers read the rules from the change itself, this once.
 
@@ -52,7 +52,17 @@ The parser was broken by hand in 27 ways (a rule removed, a limit changed, an ex
 
 All nine blocks could be read at the first attempt. Each run was a fresh session with a read-only copy, a budget of 40 turns and the file list in its card; the order of the files varied between the runs of one role. The full cards for ADV and QRE are in `tests/fixtures/reviews/`, the log of all reviews is [`docs/reviews/`](reviews/README.md), and section 9 of the roles file lists what was found and what changed. A stricter rule that the author then added to the parser rejected the real QRE result by mistake; the recorded fixture caught it.
 
-The second round, on the commit with the changes, is recorded in the review log.
+The second round reviewed commit `7414fc5`, the version with those changes, with reviewer prompt 1.2 and the same settings:
+
+| Role | Gates | Level | Runs | Parsed result | Outcome |
+|---|---|---|---|---|---|
+| ADV | G1, G2 | A, D | 3 | VETO, VETO, VETO | verify the veto |
+| SEC | G1, G3b, G8 | V, D, V | 3 | APPROVE WITH CHANGES, APPROVE WITH CHANGES, VETO | verify the veto |
+| ARC | G1 | D | 3 | APPROVE WITH CHANGES, APPROVE WITH CHANGES, VETO | verify the veto |
+| PRL | G1 | V | 3 | APPROVE WITH CHANGES, three times | changes first |
+| QRE | G3b, G6 | A, D | 1 | APPROVE WITH CHANGES | changes first |
+
+All thirteen blocks could be read at the first attempt. The parser and `lint-compare.mjs` changed after this round, each change with a test that failed first; section 9 of the roles file lists them, and the review log has the closing check.
 
 **R7 Future-proof.** What happens when things move: a renamed file makes its trigger path fail the test; Node older than 22 gives a clear error instead of an empty result; a second policy file fails the test; a new linter version that stops reporting complexity fails the ceiling test, because the function above the ceiling must be reported; another Ruff version refuses to run, because `pyproject.toml` names the one in `requirements-dev.txt`. Not covered: a reviewer model that changes silently (F1).
 

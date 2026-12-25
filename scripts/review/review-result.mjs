@@ -13,11 +13,16 @@ import { fileURLToPath } from 'node:url';
 const VERDICTS = new Set(['APPROVE', 'APPROVE WITH CHANGES', 'VETO', 'ADVICE ONLY']);
 const REQUIRED = ['role', 'gate', 'artifact', 'prompt-version', 'verdict', 'findings'];
 const CARD = ['role', 'gate', 'artifact', 'prompt-version'];
+// Who may review what. A card outside these lists is refused, because no rule would apply to it. A test
+// compares both with the matrix.
+export const REVIEWERS = ['ARC', 'MKT', 'PRL', 'SEC', 'ADV', 'DOM', 'DSV', 'UXA', 'QRE'];
+export const GATES = ['G0', 'G0b', 'G1', 'G2', 'G3a', 'G3b', 'G4', 'G4b', 'G5', 'G5a', 'G6', 'G7', 'G8', 'G9', 'G10'];
 // Roles that decide or veto at a gate that asks for three runs. A test compares this with the matrix.
 export const THREE_RUNS = { G2: ['ADV'], G5: ['ADV', 'DSV'] };
 // Least to most severe. Disagreeing runs resolve to the most severe verdict (fail safe).
 const SEVERITY = ['APPROVE', 'ADVICE ONLY', 'APPROVE WITH CHANGES', 'VETO'];
 const FINDING = /^- \[(in-scope|out-of-scope)\] (critical|high|medium|low) \| [^|]+ \| [^|]+ \| [^|]+$/;
+const VETO_CLASS = /^- \[in-scope\] (critical|high) /;
 const EXIT = { APPROVE: 0, 'APPROVE WITH CHANGES': 1, 'ADVICE ONLY': 1, 'VERIFY VETO': 1, 'NOT REVIEWED': 2 };
 
 const KEY = /^(role|gate|artifact|prompt-version|verdict|scope|findings): (.+)$/;
@@ -56,6 +61,9 @@ function problems(f, findings) {
   return f.verdict === 'VETO' && !vetoOk ? 'VETO needs a scope and an in-scope finding' : null;
 }
 
+// A verdict written as a line of its own outside the block, such as "**Verdict:** VETO".
+const SAYS_VETO = /^\W*((my|the|final|overall) )*verdict( is|\W)+VETO\b/im;
+
 export function parseVerdict(text) {
   const clean = String(text).replace(/\r\n/g, '\n').trimEnd();
   const blocks = [...clean.matchAll(/^REVIEW-RESULT v1\n([\s\S]*?)\nEND-REVIEW-RESULT$/gm)];
@@ -64,7 +72,8 @@ export function parseVerdict(text) {
   const markers = clean.split('\n').filter((l) => MARKER.test(l)).length;
   if (markers !== 2) return { ok: false, reason: `${markers - 2} extra result marker outside the block` };
   const { error, f, findings } = readBody(blocks[0][1]);
-  const reason = error ?? problems(f, findings);
+  const contradiction = f?.verdict !== 'VETO' && SAYS_VETO.test(clean) ? 'the text says VETO and the block does not' : null;
+  const reason = error ?? problems(f, findings) ?? contradiction;
   return reason ? { ok: false, reason } : { ok: true, ...f, findings };
 }
 
@@ -72,6 +81,9 @@ function checkCard(card) {
   const missing = [...CARD, 'model'].filter((k) => !card?.[k]);
   if (!card?.files?.length) missing.push('files');
   if (missing.length) throw new Error(`card needs ${missing.join(', ')}`);
+  if (!REVIEWERS.includes(card.role)) throw new Error(`unknown role "${card.role}"`);
+  const unknown = card.gate.split(', ').filter((g) => !GATES.includes(g));
+  if (unknown.length) throw new Error(`unknown gate "${unknown[0]}", write them as "G1, G2"`);
   if (!Number.isInteger(card.runs) || card.runs < 1) throw new Error('card needs runs, the number of runs started');
 }
 
@@ -95,18 +107,16 @@ function setProblems(texts, card) {
   const out = [];
   if (texts.length !== card.runs) out.push(`${texts.length} runs handed in, ${card.runs} started`);
   if (new Set(texts.map((t) => String(t).replace(/\s+/g, ' ').trim())).size !== texts.length) out.push('two runs are the same text');
-  for (const gate of card.gate.match(/G\d+[a-z]?/g) ?? []) {
+  for (const gate of card.gate.split(', ')) {
     if (card.runs < 3 && THREE_RUNS[gate]?.includes(card.role)) out.push(`${card.role} needs 3 runs at ${gate}`);
   }
   return out;
 }
 
-const SAYS_VETO = /^\W*verdict\W+VETO\b/im;
-
-// k runs that were all started with the same run card. A valid VETO in any run goes to verification even
-// if another run broke or is missing (a majority vote would drop real defects). Otherwise every started
-// run must be present, distinct and valid, and the most severe verdict stands. The result carries all
-// findings and the text of broken runs, so that the decider sees them whatever the outcome.
+// k runs that were all started with the same run card. A VETO in any valid run, or a finding that calls for
+// one, goes to verification even if another run broke or is missing (a majority vote would drop real
+// defects). Otherwise every started run must be present, distinct and valid, and the most severe verdict
+// stands. The result carries all findings and the text of broken runs, so that the decider sees them.
 export function combineRuns(texts, card) {
   checkCard(card);
   const runs = texts.map((t) => readRun(t, card));
@@ -115,7 +125,9 @@ export function combineRuns(texts, card) {
   const reasons = [...runs.filter((r) => !r.ok).map((r) => r.reason), ...setProblems(texts, card)];
   if (broken.some((t) => SAYS_VETO.test(t))) reasons.push('a broken run says VETO: read it before any re-run');
   const findings = valid.flatMap((r) => r.findings);
-  if (valid.some((r) => r.verdict === 'VETO')) return { outcome: 'VERIFY VETO', reasons, findings, broken };
+  const unvoiced = valid.some((r) => r.verdict !== 'VETO' && r.findings.some((l) => VETO_CLASS.test(l)));
+  if (unvoiced) reasons.push('a critical or high finding in scope calls for a veto, whatever the verdict line says');
+  if (unvoiced || valid.some((r) => r.verdict === 'VETO')) return { outcome: 'VERIFY VETO', reasons, findings, broken };
   if (reasons.length) return { outcome: 'NOT REVIEWED', reasons, findings, broken };
   const agree = new Set(valid.map((r) => r.verdict)).size === 1;
   return {
