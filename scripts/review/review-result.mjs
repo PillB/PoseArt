@@ -63,8 +63,12 @@ function problems(f, findings) {
 
 // A line outside the block that gives a veto, such as "**Verdict:** VETO", "My verdict on G2: VETO" or "I veto
 // this change". Other wordings are not caught, so the decider still reads the text.
-const GIVES = /^\W*(\w+ )?(verdict|outcome|decision|recommendation)\b((?!\b(not|no|would|if|unless|than)\b)[^\n.]){0,40}\bVETO\b/im;
-const SAYS_VETO = { test: (text) => GIVES.test(text) || /^\W*(VETO\W*($|\()|I veto\b)/m.test(text) };
+const VETO_LINES = [
+  /^\W*(\w+ ){0,3}(verdict|outcome|decision|recommendation)\b((?!\b(not|no|nothing|none|without|would|if|unless|than|to|approve)\b)[^\n.]){0,40}\bVETO\b/im,
+  /^\W*(\w+ ){0,3}verdict\W+VETO\b/im, // also a heading with the veto on the next line
+  /^\W*(VETO\W*($|\()|I veto\b)/m,
+];
+const SAYS_VETO = { test: (text) => VETO_LINES.some((line) => line.test(text)) };
 
 export function parseVerdict(text) {
   const clean = String(text).replace(/\r\n/g, '\n').trimEnd();

@@ -45,7 +45,7 @@ test('another kind of error, or a file that no longer parses, is worse', () => {
 test('a file that can change what the checks do is recognised, also under a name nobody has used yet', () => {
   for (const path of ['.npmrc', '.gitattributes', 'js/.eslintrc.json', '.github/workflows/x.yml', 'vitest.config.ts', 'vitest.workspace.js',
     'vite.config.mjs', 'eslint.config.cjs', 'eslint-suppressions.json', 'ruff.toml', 'conftest.py', 'tests/conftest.py', 'package.json',
-    'js/package.json', 'bun.lock', 'package-lock.json', 'requirements-dev.txt', 'pyproject.toml', 'bunfig.toml', 'Makefile', 'something-new.yaml',
+    'js/package.json', 'bun.lock', 'package-lock.json', 'tests/uv.lock', 'requirements-dev.txt', 'pyproject.toml', 'bunfig.toml', 'Makefile', 'something-new.yaml',
     'pytest.toml', 'tests/pytest.toml', 'pytest/__main__.py', 'node_modules/vitest/vitest.mjs', 'js/node_modules/x/index.js', 'dist/js/app.js', 'workers/a.js']) {
     assert.ok(isSetting(path), path);
   }
@@ -63,7 +63,7 @@ const cleanEnv = (more) => ({ ...Object.fromEntries(Object.entries(process.env).
 // A small repository made for the test, and the tool started in it.
 function sandbox(use) {
   const dir = mkdtempSync(join(tmpdir(), 'lint-compare-'));
-  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', env: cleanEnv() }).trim();
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: cleanEnv() }).trim();
   const commit = (files) => {
     for (const [path, text] of Object.entries(files)) writeFileSync(join(dir, path), text);
     git('add', '-A');
@@ -119,6 +119,7 @@ test('the npm command starts the tool, a linked folder does not stop it, and it 
     const live = commit({ 'package.json': '{"type":"module"}', 'eslint.config.js': config(3), 'a.js': body('old', 5), '.gitignore': 'linked\nscratch\n' });
     symlinkSync(dirname(TOOL), join(dir, 'linked'));
     mkdirSync(join(dir, 'scratch'));
+    commit({ 'a.js': `// a comment\n${body('old', 5)}` });
     const r = spawnSync(process.execPath, [join(dir, 'linked', basename(TOOL)), live], { cwd: dir, encoding: 'utf8', env: cleanEnv({ TMPDIR: join(dir, 'scratch') }) });
     assert.match(r.stdout, /No worse than/, r.stderr);
     assert.deepEqual(readdirSync(join(dir, 'scratch')), []);
@@ -160,9 +161,11 @@ test('a link is named, because it can put another file in the place of a tool', 
   sandbox(({ dir, commit, config, run }) => {
     const live = commit({ 'package.json': '{"type":"module"}', 'eslint.config.js': config(3), 'a.js': '' });
     symlinkSync('a.js', join(dir, 'README.md'));
+    symlinkSync('no such file', join(dir, 'b.js')); // the stored text of a link is its target, not a script
     const linked = commit({});
-    assert.match(run(live, linked).stdout, /needs the owner:\nREADME\.md\n/);
-    assert.doesNotMatch(run(live, live).stdout, /needs the owner/);
+    assert.match(run(live, linked).stdout, /needs the owner:\nREADME\.md\nb\.js\n/);
+    assert.equal(run(live, linked).status, 0);
+    assert.equal(run(live, live).status, 2, 'comparing a commit with itself proves nothing');
   });
 }, 60000);
 
@@ -171,6 +174,7 @@ test('a config that imports a package works', () => {
     symlinkSync(REAL_MODULES, join(dir, 'node_modules'));
     const live = commit({ 'package.json': '{"type":"module"}', '.gitignore': 'node_modules\n', 'a.js': body('old', 5),
       'eslint.config.js': `import { defineConfig } from 'eslint/config';\n${config(3).replace(/default (.*);/, 'default defineConfig($1);')}` });
-    assert.equal(run(live, live).status, 0, run(live, live).stderr);
+    const same = commit({ 'a.js': `// a comment\n${body('old', 5)}` });
+    assert.equal(run(live, same).status, 0, run(live, same).stderr);
   });
 }, 60000);

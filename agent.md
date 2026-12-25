@@ -75,7 +75,7 @@ Install the fixed versions first, from the lockfile: `npm ci` where there is a `
 | `npm test` | the unit and structure tests |
 | `npm run test:process` | only the review documents, the reviewer-result parser and the complexity limit |
 | `npm run lint` | JavaScript, with the complexity ceiling. Old functions still exceed it, so it fails today |
-| `npm run lint:compare -- <live commit>` | that this commit has no lint error which the live commit does not have, and which settings files it touches. This one must pass. It runs the ESLint config of both commits. For the merge check, start it from a checkout of the live commit |
+| `npm run lint:compare -- <live commit> <new commit>` | that this commit has no lint error which the live commit does not have, and which settings files it touches. This one must pass. It runs the ESLint config of both commits. For the merge check, start it from a checkout of the live commit |
 | `npm run lint:py` and `npm run test:py` | Python scripts and their ceiling (needs Ruff and pytest). The linter still lists old findings; a change may not add one |
 | `npm run test:e2e` | browser flows, for any change people can see |
 

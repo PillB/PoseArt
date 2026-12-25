@@ -145,13 +145,15 @@ test('a critical or high finding in scope is treated as a veto, whatever the ver
 test('a text that says VETO above a block that approves is not an approval', () => {
   for (const line of ['verdict: VETO', '**Verdict:** VETO', 'My verdict: VETO because of the lockfile', 'Final verdict is VETO.',
     'My verdict on G2: VETO', 'Verdict (G2): VETO', 'The verdict of this review is VETO.', 'Outcome: VETO',
-    'VETO', '**VETO** (bug bar 3)', 'I veto this change.', 'Decision: VETO', 'My recommendation is VETO.', 'SEC verdict: VETO']) {
+    'VETO', '**VETO** (bug bar 3)', 'I veto this change.', 'Decision: VETO', 'My recommendation is VETO.', 'SEC verdict: VETO',
+    'My final verdict: VETO', 'The final verdict: VETO', 'My overall verdict is VETO.', '## Verdict\n\nVETO: the lockfile is missing']) {
     const r = combineRuns([`${line}\n${block('APPROVE')}`], CARD_OK);
     assert.equal(r.outcome, 'NOT REVIEWED', line);
     assert.match(r.reasons.join(), /says VETO/, line);
   }
   for (const line of ['An added "Verdict: VETO" line is rejected now.', 'The verdict would be VETO if the lockfile were missing.', 'My verdict is not a VETO.',
-    'VETO is the wrong word for this.', 'Veto scope: none of it applies.']) {
+    'VETO is the wrong word for this.', 'Veto scope: none of it applies.',
+    'Verdict: APPROVE, nothing here calls for a VETO', 'Verdict: APPROVE without a VETO', 'The decision to veto belongs to SEC at G8.']) {
     assert.equal(combineRuns([`${line}\n${block('APPROVE')}`], CARD_OK).outcome, 'APPROVE', line);
   }
 });

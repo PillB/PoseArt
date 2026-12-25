@@ -8,7 +8,7 @@
 // Exit code: 0 no worse, 1 worse (each line names a file and an error), 2 the comparison did not run.
 // ESLint configs are programs, so this runs code of both commits: read a commit from outside before you
 // compare it. Before a release, start the tool from a checkout of the live commit with the packages
-// installed there: started from the new one, the change brings its own judge.
+// installed there, and name both commits: started from the new one, the change brings its own judge.
 // Limits: errors in functions without a name are matched by file and size, not by place, and a function
 // moved to another file counts as new.
 import { execFileSync } from 'node:child_process';
@@ -23,7 +23,7 @@ const SETTING = [
   /(^|\/)\./, // every file or folder whose name starts with a dot
   /(^|\/)[^/]+\.config\.[^/]+$/,
   /(^|\/)(vitest|vite)\.workspace\.[^/]+$/,
-  /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|bun\.lockb?|yarn\.lock|pnpm-[^/]+|eslint-suppressions\.json)$/,
+  /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|[^/]+\.lockb?|pnpm-[^/]+|eslint-suppressions\.json)$/,
   /(^|\/)node_modules(\/|$)/, // an installed tool that was committed would replace the real one
   /(^|\/)([jt]sconfig[^/]*\.json|pyproject\.toml|ruff\.toml|pytest\.(ini|toml)|tox\.ini|setup\.cfg|conftest\.py|requirements[^/]*)$/,
 ];
@@ -72,7 +72,7 @@ function unpack(commit, work, name) {
   const sha = git(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`]).toString().trim();
   const dir = join(work, name);
   const files = tree(sha);
-  const scripts = files.filter((f) => !isLink(f) && /\.([cm]?js|json)$/i.test(f.path));
+  const scripts = files.filter((f) => !isLink(f) && /\.([cm]?[jt]sx?|json|html|css|vue|svelte)$/.test(f.path));
   const blobs = git(['cat-file', '--batch'], { input: scripts.map((f) => `${f.id}\n`).join('') });
   let at = 0;
   for (const { path } of scripts) {
@@ -128,6 +128,7 @@ function compare([live, commit = 'HEAD']) {
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'lint-compare-')));
   try {
     const [before, after] = [unpack(live, work, 'live'), unpack(commit, work, 'new')];
+    if (before.sha === after.sha) throw new Error('both are the same commit: name the live one and the new one');
     const found = new Set();
     for (const config of configs([before.dir, after.dir])) {
       const [a, b] = [before, after].map(({ dir }) => lint(dir, config, join(work, 'result.json')));
