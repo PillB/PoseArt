@@ -21,7 +21,7 @@ Raw outputs are kept with the test data when a test reads them. A review that fo
 
 **Checking the vetoes.** Section 7 asks for a fresh session here. In both rounds the session that wrote the change did it instead, by repeating the evidence behind each veto. Every veto stood and no finding was refuted. Where the evidence was about code, the fix has a test that failed before it: the unreadable lines, the linked folder, the short commit number, the comment that hides a Python function, the unguarded files and the missing trigger rows in the first round; the hidden file, the config that answers for the tool, the unknown settings file, the critical finding under an approval and the invented gate name in the second. The findings about wording and missing ledger rows have no test.
 
-**Checking the fixes.** After the first round a fresh session went through all 88 findings on commit `7414fc5`: 77 fixed, 5 stated as a gap or a trade-off, 6 partly fixed. The closing check of the second round is not done yet.
+**Checking the fixes.** After the first round a fresh session went through all 88 findings on commit `7414fc5`: 77 fixed, 5 stated as a gap or a trade-off, 6 partly fixed. After the second round six fresh sessions went through the 109 findings (103 of the reviews and 6 of the architect) on commit `1396330`: 87 fixed, 17 stated as a gap or a trade-off, 5 partly fixed. They reported 33 new defects, one high, 15 medium and 17 low, with several duplicates. All were fixed or written down in the next commit, each code defect with a test; no fresh session has looked at that commit yet.
 
 ## Agreement between repeated runs
 

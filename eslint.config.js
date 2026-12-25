@@ -19,6 +19,8 @@ export default [
       'node_modules/',
       'audit/',
       'artifacts/',
+      'dist/', // a local copy of what the deploy publishes; the originals are linted
+      'test-results/',
       '.bak-*/',
       '**/*.py',
       '**/*.json',

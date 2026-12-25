@@ -80,6 +80,15 @@ test('every maintained JavaScript file is under the ceiling rule', async () => {
   assert.deepEqual(await unlimited(eslint, MAINTAINED), []);
 });
 
+test('the site serves no script that the linter does not see', () => {
+  // ESLint reads .js, .cjs and .mjs in lower case and does not follow links; the deploy copies these folders whole.
+  const tracked = execFileSync('git', ['ls-files', '-s', '-z'], { cwd, encoding: 'utf8' }).split('\0').filter(Boolean)
+    .map((line) => ({ mode: line.slice(0, 6), path: line.split('\t')[1] }));
+  assert.ok(tracked.length > 1000, 'the file list did not load');
+  assert.deepEqual(tracked.filter((f) => !f.mode.startsWith('100')), [], 'links and submodules');
+  assert.deepEqual(tracked.filter((f) => /^(js|vendor)\//.test(f.path) && !/\.(js|mjs|cjs)$/.test(f.path)), [], 'other file types');
+});
+
 test('an ignored file or a weaker rule for one file is noticed', async () => {
   const sample = ['js/app.js', 'js/auth.js', 'js/camera.js', 'js/analytics.js', 'js/tour-engine.js'];
   const broken = new ESLint({ cwd, overrideConfigFile, overrideConfig: [
@@ -99,10 +108,7 @@ test('there is no file that silences old findings for the lint command', () => {
   assert.doesNotMatch(JSON.parse(read('package.json')).scripts.lint, /suppress|--no-|--quiet|--rule|--config|\|\||;/);
 });
 
-// Where the lint command is a script of its own, that script needs its own test.
-const LINT = JSON.parse(read('package.json')).scripts.lint;
-
-test.runIf(LINT.startsWith('eslint '))('the lint command that people run reports the same functions as the config', async () => {
+test('the lint command that people run reports the same functions as the config', async () => {
   const run = spawnSync('npm', ['run', '--silent', 'lint', '--', '--format', 'json'], { cwd, encoding: 'utf8', maxBuffer: 2 ** 28 });
   const over = (results) => results.flatMap((r) => r.messages.filter((m) => m.ruleId === 'complexity' && m.severity === 2).map((m) => `${r.filePath}:${m.line}`)).sort();
   const reported = JSON.parse(run.stdout);

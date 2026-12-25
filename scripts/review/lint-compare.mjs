@@ -7,13 +7,14 @@
 //
 // Exit code: 0 no worse, 1 worse (each line names a file and an error), 2 the comparison did not run.
 // ESLint configs are programs, so this runs code of both commits: read a commit from outside before you
-// compare it, and start the tool from the live commit's copy when the change touches this folder.
+// compare it. Before a release, start the tool from a checkout of the live commit with the packages
+// installed there: started from the new one, the change brings its own judge.
 // Limits: errors in functions without a name are matched by file and size, not by place, and a function
 // moved to another file counts as new.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SELF = fileURLToPath(import.meta.url);
@@ -23,12 +24,14 @@ const SETTING = [
   /(^|\/)[^/]+\.config\.[^/]+$/,
   /(^|\/)(vitest|vite)\.workspace\.[^/]+$/,
   /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|bun\.lockb?|yarn\.lock|pnpm-[^/]+|eslint-suppressions\.json)$/,
-  /(^|\/)([jt]sconfig[^/]*\.json|pyproject\.toml|ruff\.toml|pytest\.ini|tox\.ini|setup\.cfg|conftest\.py|requirements[^/]*)$/,
+  /(^|\/)node_modules(\/|$)/, // an installed tool that was committed would replace the real one
+  /(^|\/)([jt]sconfig[^/]*\.json|pyproject\.toml|ruff\.toml|pytest\.(ini|toml)|tox\.ini|setup\.cfg|conftest\.py|requirements[^/]*)$/,
 ];
 const PLAIN_IN_ROOT = /^(index\.html|favicon\.ico|LICENSE|[^/]+\.md)$/;
+const PLAIN_FOLDERS = /^(js|css|gifs|icons|docs|scripts|tests|audit|audit_harness|audit_reports|artifacts|logs|qa_screenshots|Fixer Agent Instrucitons)\//;
 
-/** Can this file change what the checks do? A new kind of file in the root folder counts until it is listed. */
-export const isSetting = (path) => SETTING.some((re) => re.test(path)) || (!path.includes('/') && !PLAIN_IN_ROOT.test(path));
+/** Can this file change what the checks do? A new kind of file or a new folder in the root counts until it is listed. */
+export const isSetting = (path) => SETTING.some((re) => re.test(path)) || !(PLAIN_IN_ROOT.test(path) || PLAIN_FOLDERS.test(path));
 
 // "file: error" -> sizes, largest first. The size is the complexity, or 0 for other rules.
 function errorsByKey(files) {
@@ -51,18 +54,36 @@ export function worse(live, head) {
     .map((size) => (size ? `${key} ${size}` : key)));
 }
 
-const git = (args, env) => execFileSync('git', args, { maxBuffer: 2 ** 30, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, ...env } }).trim();
+const git = (args, options) => execFileSync('git', args, { maxBuffer: 2 ** 30, stdio: 'pipe', ...options });
 
-// Not `git archive`: it leaves out what the commit marks as export-ignore.
-function checkout(commit, work, name) {
-  const sha = git(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`]);
+/** Every file of a commit, as { mode, id, path }. */
+function tree(sha) {
+  return git(['ls-tree', '-r', '-z', sha]).toString().split('\0').filter(Boolean).map((line) => {
+    const [, mode, id, path] = /^(\d+) \w+ (\w+)\t([^]*)$/.exec(line);
+    return { mode, id, path };
+  });
+}
+
+const isLink = ({ mode }) => mode !== '100644' && mode !== '100755';
+
+// Writes the scripts of a commit exactly as they are stored. Not `git archive` or a checkout: with both, a
+// .gitattributes file can leave a file out or turn it into something that does not parse.
+function unpack(commit, work, name) {
+  const sha = git(['rev-parse', '--verify', '--end-of-options', `${commit}^{commit}`]).toString().trim();
   const dir = join(work, name);
-  mkdirSync(dir);
-  const env = { GIT_INDEX_FILE: join(work, `${name}.index`) };
-  git(['read-tree', sha], env);
-  git(['checkout-index', '--all', `--prefix=${dir}/`], env);
+  const files = tree(sha);
+  const scripts = files.filter((f) => !isLink(f) && /\.([cm]?js|json)$/i.test(f.path));
+  const blobs = git(['cat-file', '--batch'], { input: scripts.map((f) => `${f.id}\n`).join('') });
+  let at = 0;
+  for (const { path } of scripts) {
+    const start = blobs.indexOf('\n', at) + 1; // the line before each file is "<id> blob <size>"
+    const end = start + Number(blobs.toString('latin1', at, start).trim().split(' ')[2]);
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), blobs.subarray(start, end));
+    at = end + 1;
+  }
   if (existsSync('node_modules') && !existsSync(join(dir, 'node_modules'))) symlinkSync(realpathSync('node_modules'), join(dir, 'node_modules'));
-  return { sha, dir };
+  return { sha, dir, files };
 }
 
 // The lint rules of both commits, the live ones first, each different file once.
@@ -73,7 +94,8 @@ function configs(dirs) {
   return files.filter((f) => !seen.has(readFileSync(f, 'utf8')) && seen.add(readFileSync(f, 'utf8')));
 }
 
-// In a process of its own, so that a config which stops the process or prints a result decides nothing.
+// In a process of its own, so that a config which stops the process or prints a result does not end the
+// comparison. It can still falsify what is found under its own rules; the live rules run before it.
 function lint(dir, config, out) {
   rmSync(out, { force: true });
   execFileSync(process.execPath, [SELF, '--lint', dir, config, out], { stdio: 'pipe' });
@@ -93,18 +115,25 @@ function report(live, found, settings) {
   return found.size ? 1 : 0;
 }
 
+// Added, changed and removed settings files, and every link, because a link can put another file in their place.
+function touchedSettings(before, after) {
+  const [old, now] = [before, after].map((files) => new Map(files.map((f) => [f.path, f.mode + f.id])));
+  const links = new Set([...before, ...after].filter(isLink).map((f) => f.path));
+  return [...new Set([...old.keys(), ...now.keys()])]
+    .filter((path) => old.get(path) !== now.get(path) && (links.has(path) || isSetting(path))).sort();
+}
+
 function compare([live, commit = 'HEAD']) {
   if (!live) throw new Error('usage: lint-compare.mjs <live commit> [<commit>]');
   const work = realpathSync(mkdtempSync(join(tmpdir(), 'lint-compare-')));
   try {
-    const [before, after] = [checkout(live, work, 'live'), checkout(commit, work, 'new')];
+    const [before, after] = [unpack(live, work, 'live'), unpack(commit, work, 'new')];
     const found = new Set();
     for (const config of configs([before.dir, after.dir])) {
       const [a, b] = [before, after].map(({ dir }) => lint(dir, config, join(work, 'result.json')));
       for (const line of worse(a, b)) found.add(line);
     }
-    const changed = git(['diff', '--name-only', '--no-renames', '-z', before.sha, after.sha]).split('\0');
-    return report(live, found, changed.filter((path) => path && isSetting(path)));
+    return report(live, found, touchedSettings(before.files, after.files));
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

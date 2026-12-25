@@ -215,10 +215,37 @@ test('REVIEW_ROLES.md: a veto is reachable from the files it protects', () => {
 });
 
 test('REVIEW_ROLES.md: every file that the site serves has a trigger row of its own', () => {
-  const served = ['js/**/*.*', 'css/**/*.*', 'gifs/**/*.*', 'index.html'].flatMap(matches);
+  const served = ['js/**/*.*', 'css/**/*.*', 'gifs/**/*.*', 'vendor/**/*.*', 'index.html'].flatMap(matches);
   const covered = new Set(triggerPaths(DOC).flatMap(matches));
   assert.ok(served.length > 40, 'the file list did not load');
   assert.deepEqual(served.filter((path) => !covered.has(path)), []);
+});
+
+// The protections of the people in section 0, written down a second time. The tests above only compare the parts
+// of the document with each other, so they stay green when a veto is taken out of all of them together.
+const MUST_HOLD = [
+  ['ADV', 'G4', /photo of a person is taken.*without a sign that the person in front of the camera can see or hear/],
+  ['PRL', 'G1', /photo, video frame, body landmark.*leaves the device/],
+  ['PRL', 'G4', /a privacy statement that the code contradicts/],
+  ['PRL', 'G5a', /intimate one without that person's recorded consent/],
+  ['SEC', 'G8', /secret in the repository/],
+  ['QRE', 'G8', /a test was deleted, skipped or loosened/],
+];
+function unprotected(md) {
+  const roles = parseRoles(md);
+  const { cols, gates } = parseMatrix(md);
+  return MUST_HOLD.filter(([id, gate, clause]) => {
+    const cells = gates.find((g) => g.gate.startsWith(`${gate} `))?.cells ?? [];
+    return cells[cols.indexOf(id)] !== 'V' || !clause.test(roles[id]?.['Veto scope'] ?? '');
+  }).map(([id, gate]) => `${id} no longer protects people at ${gate}`);
+}
+
+test('REVIEW_ROLES.md: the vetoes that protect people are still there', () => {
+  assert.deepEqual(unprotected(DOC), []);
+  const withdrawn = DOC.replace('veto at G4 and G5; approve at G1;', 'veto at G5; approve at G1 and G4;')
+    .replace(/^(\| G4 User.*\| V \| - \| - \|) V \|/m, '$1 A |').replace(/\(1\) G4: a flow in which.*?\(3\)/, '(3)');
+  assert.deepEqual(unprotected(DOC.replace(/\(1\) G4: a flow in which a photo.*?hear\. /, '')), ['ADV no longer protects people at G4']);
+  assert.deepEqual(unprotected(withdrawn), ['ADV no longer protects people at G4']);
 });
 
 const LEVEL = { decide: 'D', veto: 'V', approve: 'A', supervise: 'S', consult: 'C' };
@@ -273,7 +300,8 @@ const KNOWN_SETTINGS = ['.gitignore', 'bun.lock', 'eslint.config.js', 'package.j
   'requirements-dev.txt', 'vitest.config.js', 'docs/backend/examples/.env.example', '.github/workflows/deploy.yml', '.github/workflows/pose-research-ci.yml'];
 
 test('there is no settings file that this list does not know', () => {
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).split('\n');
+  // Files that git tracks, so that a .DS_Store or an editor folder on someone's disk does not fail the tests.
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0');
   const found = files.filter((path) => path && !path.startsWith('.bak-') && isSetting(path));
   assert.deepEqual(found.filter((path) => !KNOWN_SETTINGS.includes(path)), []);
 });

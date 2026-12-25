@@ -45,10 +45,12 @@ test('another kind of error, or a file that no longer parses, is worse', () => {
 test('a file that can change what the checks do is recognised, also under a name nobody has used yet', () => {
   for (const path of ['.npmrc', '.gitattributes', 'js/.eslintrc.json', '.github/workflows/x.yml', 'vitest.config.ts', 'vitest.workspace.js',
     'vite.config.mjs', 'eslint.config.cjs', 'eslint-suppressions.json', 'ruff.toml', 'conftest.py', 'tests/conftest.py', 'package.json',
-    'js/package.json', 'bun.lock', 'package-lock.json', 'requirements-dev.txt', 'pyproject.toml', 'bunfig.toml', 'Makefile', 'something-new.yaml']) {
+    'js/package.json', 'bun.lock', 'package-lock.json', 'requirements-dev.txt', 'pyproject.toml', 'bunfig.toml', 'Makefile', 'something-new.yaml',
+    'pytest.toml', 'tests/pytest.toml', 'pytest/__main__.py', 'node_modules/vitest/vitest.mjs', 'js/node_modules/x/index.js', 'dist/js/app.js', 'workers/a.js']) {
     assert.ok(isSetting(path), path);
   }
-  for (const path of ['index.html', 'favicon.ico', 'README.md', 'agent.md', 'js/app.js', 'css/style.css', 'docs/notes.md', 'tests/unit/a.test.js']) {
+  for (const path of ['index.html', 'favicon.ico', 'README.md', 'agent.md', 'js/app.js', 'css/style.css', 'docs/notes.md', 'tests/unit/a.test.js',
+    'gifs/a.gif', 'scripts/a.py', 'audit/x/y.json']) {
     assert.ok(!isSetting(path), path);
   }
 });
@@ -124,14 +126,17 @@ test('the npm command starts the tool, a linked folder does not stop it, and it 
 }, 60000);
 
 test('a commit cannot hide a file from the comparison or answer for the tool', () => {
-  sandbox(({ commit, config, body, run }) => {
+  sandbox(({ dir, git, commit, config, body, run }) => {
     const live = commit({ 'package.json': '{"type":"module"}', 'eslint.config.js': config(3), 'a.js': body('old', 2) });
     const hidden = commit({ 'evil.js': body('evil', 9), '.gitattributes': 'evil.js export-ignore\n' });
     const r = run(live, hidden);
     assert.equal(r.status, 1);
     assert.match(r.stdout, /evil\.js: Function 'evil'/);
     assert.match(r.stdout, /\.gitattributes/, 'a changed settings file is named');
-    const liar = commit({ 'eslint.config.js': `console.log('No worse than live.');\nprocess.exit(0);\n${config(3)}` });
+    writeFileSync(join(dir, '.gitattributes'), 'evil.js working-tree-encoding=UTF-16\n');
+    git('commit', '-q', '-m', 'x', '.gitattributes');
+    assert.match(run(live, 'HEAD').stdout, /evil\.js: Function 'evil'/);
+    const liar = commit({ '.gitattributes': '', 'eslint.config.js': `console.log('No worse than live.');\nprocess.exit(0);\n${config(3)}` });
     assert.equal(run(live, liar).status, 2, 'a lint run without a result stops the comparison');
     const clean = commit({ 'eslint.config.js': config(3), 'evil.js': '', '.gitattributes': '' });
     assert.equal(run(live, clean).status, 0);
@@ -148,6 +153,16 @@ test('started from a git hook, the sandbox does not commit to the real repositor
       delete process.env.GIT_DIR;
     }
     assert.equal(git('rev-parse', 'HEAD'), before);
+  });
+}, 60000);
+
+test('a link is named, because it can put another file in the place of a tool', () => {
+  sandbox(({ dir, commit, config, run }) => {
+    const live = commit({ 'package.json': '{"type":"module"}', 'eslint.config.js': config(3), 'a.js': '' });
+    symlinkSync('a.js', join(dir, 'README.md'));
+    const linked = commit({});
+    assert.match(run(live, linked).stdout, /needs the owner:\nREADME\.md\n/);
+    assert.doesNotMatch(run(live, live).stdout, /needs the owner/);
   });
 }, 60000);
 

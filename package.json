@@ -25,7 +25,7 @@
     "test:performance": "vitest run tests/performance",
     "test:all": "vitest run && playwright test --config=playwright.config.ts --project=smoke --project=camera-chromium --project=permission-chromium --project=responsive-chromium --project=firefox --project=mobile-iphone",
     "test:process": "vitest run --config vitest.config.js tests/process",
-    "test:py": "python3 -m pytest -q tests/process",
+    "test:py": "python3 -P -m pytest -q -c pyproject.toml --noconftest tests/process",
     "lint": "eslint .",
     "lint:compare": "node scripts/review/lint-compare.mjs",
     "lint:py": "ruff check --config pyproject.toml --ignore-noqa",

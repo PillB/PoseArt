@@ -38,7 +38,7 @@ Base: master `9a08330`. Nothing in `js/`, `index.html`, the pose data or the wor
 
 The restored document was identical each time. The check was repeated with the same result after each round of the trial.
 
-The parser, the lint comparison and the lint settings were broken by hand in 76 ways (a rule removed, a limit changed, an exit code swapped, a file excluded). The tests failed for 75 of them; the last one now has a test too. The QRE session of the second round planted about 120 breaks of its own, and those that no test noticed are among the 76. The author chose the breaks, so this is not a mutation score.
+The parser, the lint comparison and the lint settings were broken by hand in 76 ways (a rule removed, a limit changed, an exit code swapped, a file excluded). The tests failed for 75 of them; the last one now has a test too. The QRE session of the second round planted about 120 breaks of its own, and most of those that no test noticed are among the 76. The author chose the breaks, so this is not a mutation score.
 
 **Trial reviewer runs.** The process was tried on its own first version, commit `925cde2`, with reviewer prompt 1.1. Because `master` has no policy yet, the reviewers read the rules from the change itself, this once.
 

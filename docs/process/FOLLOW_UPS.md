@@ -5,7 +5,7 @@ Open work that this setup found and did not do. "Needs the owner" means a decisi
 | No. | Task | Why | Needs the owner |
 |---|---|---|---|
 | F1 | Build a private set of at least 20 planted defects per deciding or vetoing role and 10 clean controls, and run each role on it | nobody has measured how many real defects these reviewers find | where to keep it, since this repository is public |
-| F2 | **First.** Run `npm test`, `npm run lint:compare`, `npm run lint:py` and `npm run test:py` in CI on each pull request, from the installs named in `agent.md` | today only the pose evidence check runs, and the deploy runs no test (T11) | approval, because it touches the workflows |
+| F2 | **First.** Run `npm test`, `npm run lint:compare`, `npm run lint:py` and `npm run test:py` in CI on each pull request, from the installs named in `agent.md`, with the tools, tests and settings of the live commit as well as the new ones | today only the pose evidence check runs, and the deploy runs no test (T11) | approval, because it touches the workflows |
 | F3 | Add yourself as required reviewer on the `github-pages` [environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) (free for public repositories, no code change), or publish from a release tag; add a ruleset for `master` | a merge is a release today (T3), and GitHub does not enforce these gates yet | repository settings |
 | F4 | `chore(lint)`: split the functions listed below (T5) | the ceiling is 10 and 135 functions exceed it | yes for `js/solarize/` and `js/pose-skeleton-3d.js`, because the pose photo check blocks every change there |
 | F5 | Fix the 32 remaining Ruff findings in `scripts/` (T6): 14 missing executable bits, 6 broad or bare `except`, 5 unclosed files, 4 subprocess calls that ignore failure, 2 unused variables, 1 repeated `startswith` | they can change what a script does, so they need a test first | no |
@@ -15,12 +15,12 @@ Open work that this setup found and did not do. "Needs the owner" means a decisi
 | F9 | Name a qualified human reviewer for pose safety | an AI reviewer never signs off a pose as safe | yes |
 | F10 | Run a first usability round with at least five real users, and two or three discovery interviews | there is no evidence from PoseArt's own users | yes |
 | F11 | Add `SECURITY.md`, private vulnerability reporting and dependency alerts | people who find a weakness need a private place to report it | repository settings |
-| F12 | Label the marketplace data, prices and ratings as samples, or remove them | sample data should say so (G4b) | no |
+| F12 | **Early.** Label the marketplace data, prices and ratings as samples, or remove them | sample data should say so (G4b) | no |
 | F13 | Keep a log of repeated reviewer runs and their disagreements in `docs/reviews/` | more than one in five over a month means the prompt is unclear | no |
 | F14 | Decide what happens to poses whose text belongs to another pose (issues 28 and 31): allow a repair commit, hide them, or wait for photos | wrong movement text is live, and the photo check blocks the repair (T14) | yes |
 | F15 | Sort the 745 poses by risk with the five safety questions and the difficulty definitions of G5a | no pose record has a field for a caution, a support or who should avoid it | no |
 | F16 | Keep a private note with the steps for G10 when an account, a token or a session may be in someone else's hands | going back to an old commit is not enough in that case | yes |
-| F17 | Offer one "delete everything" control for photos, sessions and settings | the data has no expiry, and today photos are deleted one by one or by selection, and the rest not at all | no |
+| F17 | Offer one "delete everything" control for photos, sessions and settings | the data has no expiry, and today photos and custom poses are deleted one by one (photos also by selection), favourites can be switched off, and the rest cannot be deleted in the app | no |
 | F18 | **Early.** Compare every privacy sentence in the app with what the code does, correct the ones that no longer fit, and say at the login what it does not protect. Check at the same time that stored usage data follows the user's choice | PRL's veto at G4 covers new wording only, and some of the old wording is known to need a correction | no |
 | F19 | Serve the fonts from the site itself | each visit now asks Google's font server for a file, which sends it the visitor's IP address | no |
 | F20 | Review the publishing workflow and its third-party actions against SEC's bug bar item 4 | the bar applies to new changes; what already exists was not measured against it here | yes, because it touches the workflows |

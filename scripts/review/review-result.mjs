@@ -61,8 +61,10 @@ function problems(f, findings) {
   return f.verdict === 'VETO' && !vetoOk ? 'VETO needs a scope and an in-scope finding' : null;
 }
 
-// A verdict written as a line of its own outside the block, such as "**Verdict:** VETO".
-const SAYS_VETO = /^\W*((my|the|final|overall) )*verdict( is|\W)+VETO\b/im;
+// A line outside the block that gives a veto, such as "**Verdict:** VETO", "My verdict on G2: VETO" or "I veto
+// this change". Other wordings are not caught, so the decider still reads the text.
+const GIVES = /^\W*(\w+ )?(verdict|outcome|decision|recommendation)\b((?!\b(not|no|would|if|unless|than)\b)[^\n.]){0,40}\bVETO\b/im;
+const SAYS_VETO = { test: (text) => GIVES.test(text) || /^\W*(VETO\W*($|\()|I veto\b)/m.test(text) };
 
 export function parseVerdict(text) {
   const clean = String(text).replace(/\r\n/g, '\n').trimEnd();
@@ -77,12 +79,14 @@ export function parseVerdict(text) {
   return reason ? { ok: false, reason } : { ok: true, ...f, findings };
 }
 
+const gatesOf = ({ gate }) => gate.split(',').map((g) => g.trim());
+
 function checkCard(card) {
   const missing = [...CARD, 'model'].filter((k) => !card?.[k]);
   if (!card?.files?.length) missing.push('files');
   if (missing.length) throw new Error(`card needs ${missing.join(', ')}`);
   if (!REVIEWERS.includes(card.role)) throw new Error(`unknown role "${card.role}"`);
-  const unknown = card.gate.split(', ').filter((g) => !GATES.includes(g));
+  const unknown = gatesOf(card).filter((g) => !GATES.includes(g));
   if (unknown.length) throw new Error(`unknown gate "${unknown[0]}", write them as "G1, G2"`);
   if (!Number.isInteger(card.runs) || card.runs < 1) throw new Error('card needs runs, the number of runs started');
 }
@@ -99,7 +103,8 @@ function worstVerdict(valid, findings) {
 function readRun(text, card) {
   const run = parseVerdict(text);
   if (!run.ok) return run;
-  const off = CARD.filter((k) => run[k] !== card[k]);
+  const same = { ...run, gate: gatesOf(run).join() }, asked = { ...card, gate: gatesOf(card).join() };
+  const off = CARD.filter((k) => same[k] !== asked[k]);
   return off.length ? { ok: false, reason: `a run does not match the run card (${off.join(', ')})` } : run;
 }
 
@@ -107,7 +112,7 @@ function setProblems(texts, card) {
   const out = [];
   if (texts.length !== card.runs) out.push(`${texts.length} runs handed in, ${card.runs} started`);
   if (new Set(texts.map((t) => String(t).replace(/\s+/g, ' ').trim())).size !== texts.length) out.push('two runs are the same text');
-  for (const gate of card.gate.split(', ')) {
+  for (const gate of gatesOf(card)) {
     if (card.runs < 3 && THREE_RUNS[gate]?.includes(card.role)) out.push(`${card.role} needs 3 runs at ${gate}`);
   }
   return out;
