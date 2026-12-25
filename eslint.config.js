@@ -5,18 +5,33 @@
 // runtime (js/solarize) and the test suite. Legacy app scripts
 // (js/auth.js, js/app.js, etc.) are browser-globals IIFEs and
 // are intentionally NOT linted here to avoid noise from the
-// pre-existing codebase.
+// pre-existing codebase, except for the complexity ceiling,
+// which applies to every maintained JavaScript file.
 // ============================================================
+
+// Cyclomatic complexity ceiling per function (McCabe 1976). It may go down, never up: raising it needs a
+// written reason and the owner's approval. Split the function instead. The policy is in agent.md.
+export const COMPLEXITY_CEILING = 10;
+export const COMPLEXITY_FILES = ['js/**/*.{js,cjs,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'audit_harness/**/*.{js,cjs,mjs}',
+  'tests/**/*.{js,cjs,mjs}', '*.config.js'];
+
 export default [
   {
     ignores: [
       'node_modules/',
       'audit/',
-      'audit_harness/',
+      'artifacts/',
+      '.bak-*/',
       '**/*.py',
       '**/*.json',
       'docs/',
     ],
+  },
+  {
+    files: COMPLEXITY_FILES,
+    // An inline "eslint-disable" cannot hide a function from the ceiling.
+    linterOptions: { noInlineConfig: true },
+    rules: { complexity: ['error', { max: COMPLEXITY_CEILING, variant: 'classic' }] },
   },
   {
     files: ['js/solarize/**/*.js', 'tests/**/*.js'],
@@ -41,6 +56,8 @@ export default [
         URL: 'readonly',
         Blob: 'readonly',
         FileReader: 'readonly',
+        Worker: 'readonly',
+        self: 'readonly',
         HTMLCanvasElement: 'readonly',
         HTMLElement: 'readonly',
         HTMLImageElement: 'readonly',

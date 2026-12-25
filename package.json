@@ -24,7 +24,10 @@
     "test:visual": "playwright test --config=playwright.config.ts --grep @visual",
     "test:performance": "vitest run tests/performance",
     "test:all": "vitest run && playwright test --config=playwright.config.ts --project=smoke --project=camera-chromium --project=permission-chromium --project=responsive-chromium --project=firefox --project=mobile-iphone",
-    "lint": "eslint js/solarize tests",
+    "test:process": "vitest run tests/process",
+    "test:py": "python3 -m pytest -q tests/process",
+    "lint": "eslint js scripts tests audit_harness eslint.config.js vitest.config.js",
+    "lint:py": "ruff check",
     "serve": "bun run scripts/serve-local.js"
   },
   "devDependencies": {
