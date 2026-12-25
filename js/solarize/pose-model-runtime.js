@@ -122,16 +122,17 @@ export class MoveNetRuntime {
     }
     return this;
   }
-  async detect(videoOrCanvas) {
+  // frame: a picture, or the camera's { bitmap | video, width, height }.
+  async detect(frame) {
     if (!this.ready || !this.detector) throw new Error('MoveNet not ready');
     const t0 = performance.now();
-    const poses = await this.detector.estimatePoses(videoOrCanvas, { maxPoses: this.multiPose ? 6 : 1, flipHorizontal: false });
+    const poses = await this.detector.estimatePoses(frame?.bitmap || frame?.video || frame, { maxPoses: this.multiPose ? 6 : 1, flipHorizontal: false });
     this.lastLatencyMs = performance.now() - t0;
     const persons = poses.map((p) => ({
       keypoints: p.keypoints.map((k) => [k.x, k.y, k.score]),
       bbox: p.box ? { x: p.box.xMin, y: p.box.yMin, w: p.box.width, h: p.box.height } : null,
     }));
-    return { model: this.multiPose ? 'movenet-multipose' : 'movenet-singlepose', persons, width: videoOrCanvas?.width || 1, height: videoOrCanvas?.height || 1, normalized: false, timestamp: performance.now() };
+    return { model: this.multiPose ? 'movenet-multipose' : 'movenet-singlepose', persons, width: frame?.width || 1, height: frame?.height || 1, normalized: false, timestamp: performance.now() };
   }
   dispose() { if (this.detector) this.detector.dispose(); this.ready = false; }
 }

@@ -41,7 +41,7 @@ export class ModelActivationManager {
     this.fatalError = null;
     this.lastLatencyMs = 0;
     this.fps = 0;
-    this._latencyWindow = [];
+    this._frameTimes = [];
     this._statusCbs = new Set();
     this._worker = null;
     this._useWorker = opts.useWorker !== false && typeof Worker !== 'undefined';
@@ -65,6 +65,7 @@ export class ModelActivationManager {
     this._emit();
 
     const requestedId = modelConfig.modelId || 'deterministic-test';
+    this.requestedModelId = requestedId;
     const reg = MODEL_REGISTRY[requestedId];
     if (!reg) {
       this._fail('unknown_model: ' + requestedId);
@@ -100,6 +101,7 @@ export class ModelActivationManager {
       } catch (e) {
         this.fatalError = e && e.message || String(e);
       }
+      this._dropWorker(); // or detect() would keep asking a dead worker
     }
 
     // Direct MoveNet init with backend fallback.
@@ -167,10 +169,12 @@ export class ModelActivationManager {
     }
     const latency = (typeof performance !== 'undefined' && performance.now) ? performance.now() - t0 : 0;
     this.lastLatencyMs = detection.latencyMs || latency;
-    this._latencyWindow.push(this.lastLatencyMs);
-    if (this._latencyWindow.length > 30) this._latencyWindow.shift();
-    const avg = this._latencyWindow.reduce((a, b) => a + b, 0) / this._latencyWindow.length;
-    this.fps = avg ? 1000 / avg : 0;
+    // Pictures handled per second, from when they arrive. 1000 / latency
+    // reported 100000 for a model that does no work.
+    this._frameTimes.push(t0);
+    if (this._frameTimes.length > 30) this._frameTimes.shift();
+    const span = t0 - this._frameTimes[0];
+    this.fps = span > 0 ? ((this._frameTimes.length - 1) * 1000) / span : 0;
     this._emit();
     return detection;
   }
@@ -178,7 +182,7 @@ export class ModelActivationManager {
   // Retry after a failure — disposes and re-activates.
   async retry(modelConfig) {
     this.dispose(false);
-    return this.activate(modelConfig || { modelId: this.modelId });
+    return this.activate(modelConfig || { modelId: this.requestedModelId }); // not modelId: after a fallback that is the stand-in
   }
 
   onStatus(cb) {
@@ -190,6 +194,10 @@ export class ModelActivationManager {
   // Engine-compatibility: the engine's processFrame gate checks
   // `this.model.ready`. Expose ready/fatalError/modelId/backend/lastLatencyMs
   // as direct properties so the manager is a drop-in model replacement.
+  // True while the deterministic stand-in runs (no camera, or the real model
+  // failed to load). The engine then draws but never scores.
+  get isStandIn() { return this.modelId === 'deterministic-test'; }
+
   get ready() { return this.state === ACTIVATION_STATE.READY || this.state === ACTIVATION_STATE.FALLBACK; }
 
   status() {
@@ -215,6 +223,11 @@ export class ModelActivationManager {
     this.model = null;
     this.state = terminate ? ACTIVATION_STATE.DISPOSED : ACTIVATION_STATE.IDLE;
     this._emit();
+  }
+
+  _dropWorker() {
+    if (this._worker) this._worker.dispose();
+    this._worker = null;
   }
 
   _onWorkerStatus(s) {
