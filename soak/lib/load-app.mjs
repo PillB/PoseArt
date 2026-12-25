@@ -15,12 +15,12 @@ function stubElement() {
   return el;
 }
 
-export function loadRig() {
+export function loadRig(root = ROOT) {
   const document = { createElement: stubElement, head: stubElement(), body: stubElement(), getElementById: () => null, addEventListener() {} };
   const ctx = { console, document, performance, requestAnimationFrame: () => 0, cancelAnimationFrame() {} };
   ctx.window = ctx;
   vm.createContext(ctx);
-  const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   vm.runInContext(read('js/poses-data.js') + '\n;globalThis.__LIB = POSES_LIBRARY;', ctx);
   vm.runInContext(read('js/pose-skeleton-3d.js') + '\n;globalThis.__RIG = window.PoseSkeleton3D;', ctx);
   return { library: ctx.__LIB, rig: ctx.__RIG };
